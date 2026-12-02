@@ -168,11 +168,13 @@ fun DeepSourceNavHost(
 }
 
 @Composable
-private fun DeepSourceAuthenticatedContent(
+internal fun DeepSourceAuthenticatedContent(
     workspaceViewModel: WorkspaceViewModel,
     initialTab: String,
     widgetRequest: WidgetNavigationRequest?,
-    onLogout: () -> Unit
+    onLogout: () -> Unit,
+    canRegisterTime: Boolean = true,
+    usesSupabase: Boolean = false
 ) {
     val tabsController = rememberNavController()
     val density = LocalDensity.current
@@ -240,11 +242,12 @@ private fun DeepSourceAuthenticatedContent(
                     },
                     onProfile = {
                         tabsController.navigateTab(AppDestination.Profile.route)
-                    }
+                    },
+                    canRegisterTime = canRegisterTime
                 )
             }
 
-            composable(AppDestination.RegisterTime.route) {
+            if (canRegisterTime) composable(AppDestination.RegisterTime.route) {
                 RegisterTimeScreen(
                     workspaceViewModel,
                     onProjects = {
@@ -252,7 +255,8 @@ private fun DeepSourceAuthenticatedContent(
                     },
                     onProfile = {
                         tabsController.navigateTab(AppDestination.Profile.route)
-                    }
+                    },
+                    showHistoryTabs = usesSupabase
                 )
             }
 
@@ -273,6 +277,7 @@ private fun DeepSourceAuthenticatedContent(
         DeepSourceBottomNavigation(
             modifier = Modifier.align(Alignment.BottomCenter),
             activeTab = activeTab,
+            showRegister = canRegisterTime,
             onProjects = {
                 tabsController.navigateTab(AppDestination.Projects.route)
             },
