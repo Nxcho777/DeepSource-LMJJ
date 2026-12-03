@@ -20,6 +20,7 @@ import cl.duoc.deepsource.domain.model.UserRole
 import cl.duoc.deepsource.notification.AndroidTimeEntryNotifier
 import cl.duoc.deepsource.notification.TimeEntryNotifier
 import cl.duoc.deepsource.widget.DeepSourceWidgetProvider
+import cl.duoc.deepsource.widget.WidgetCloudCatalog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -35,6 +36,7 @@ import retrofit2.HttpException
 import cl.duoc.deepsource.data.local.toDomain
 import cl.duoc.deepsource.data.remote.NewTimeEntryRequest
 import cl.duoc.deepsource.data.remote.SupabaseAuthSession
+import cl.duoc.deepsource.data.remote.ProjectDto
 import cl.duoc.deepsource.data.remote.TimeEntriesRemote
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -104,7 +106,8 @@ class WorkspaceViewModel(
     private val catalog: CatalogRepository? = null,
     private val holidays: HolidayRepository? = null,
     private val cloudSession: SupabaseAuthSession? = null,
-    val canReadTeamHistory: Boolean = false
+    val canReadTeamHistory: Boolean = false,
+    private val canManageProjects: Boolean = false
 ) : ViewModel() {
     companion object {
         fun factory(context: Context) = viewModelFactory {
@@ -128,7 +131,8 @@ class WorkspaceViewModel(
         fun cloudFactory(
             context: Context,
             session: SupabaseAuthSession,
-            canReadTeamHistory: Boolean = false
+            canReadTeamHistory: Boolean = false,
+            canManageProjects: Boolean = false
         ) = viewModelFactory {
             initializer {
                 WorkspaceViewModel(
@@ -139,7 +143,8 @@ class WorkspaceViewModel(
                     context = context.applicationContext,
                     holidays = HolidayRepository(NetworkClients.holidays),
                     cloudSession = session,
-                    canReadTeamHistory = canReadTeamHistory
+                    canReadTeamHistory = canReadTeamHistory,
+                    canManageProjects = canManageProjects
                 )
             }
         }
@@ -182,15 +187,28 @@ class WorkspaceViewModel(
             cloudOperations.withLock {
                 try {
                     val token = session.accessToken
-                    val projects = TimeEntriesRemote.projects(token).map { it.toEntity(0).toDomain() }
-                    val tasks = TimeEntriesRemote.tasks(token).map { it.toEntity().toDomain() }
                     val entries = TimeEntriesRemote.list(token).map { it.toDomain() }
+                    val remoteProjects = TimeEntriesRemote.projects(token)
+                    val minutesByProject = if (canManageProjects) {
+                        remoteProjects.associate { project ->
+                            project.id to TimeEntriesRemote.projectHistory(token, project.id)
+                                .sumOf { it.durationMinutes }
+                        }
+                    } else {
+                        entries.groupBy { it.projectId }
+                            .mapValues { (_, values) -> values.sumOf { it.durationMinutes } }
+                    }
+                    val projects = remoteProjects.map {
+                        it.toEntity(minutesByProject[it.id] ?: 0).toDomain()
+                    }
+                    val tasks = TimeEntriesRemote.tasks(token).map { it.toEntity().toDomain() }
                     val displayName = session.user.metadata?.displayName
                         ?.trim()
                         ?.takeIf { it.isNotEmpty() }
                         ?: "Usuario"
 
-                    val user = User(session.user.id, displayName, session.user.email)
+                    val user = User(session.user.id, displayName, session.user.email,
+                        if (canManageProjects) UserRole.ADMIN else UserRole.USER)
 
                     _uiState.update {
                         it.copy(
@@ -203,6 +221,7 @@ class WorkspaceViewModel(
                             error = null
                         )
                     }
+                    WidgetCloudCatalog.publish(context, user.id, token, projects, tasks)
                     _catalogError.value = null
                 } catch (error: CancellationException) {
                     throw error
@@ -262,6 +281,30 @@ class WorkspaceViewModel(
     fun createProject(name: String, client: String, description: String, totalHours: Int, iconIndex: Int,
         existing: Project? = null) {
         if (_createProjectState.value.isSaving) return
+        if (cloudSession != null) {
+            if (!canManageProjects) return
+            _createProjectState.value = CreateProjectUiState(isSaving = true)
+            viewModelScope.launch {
+                try {
+                    val project = ProjectDto(
+                        id = existing?.id ?: newProjectId,
+                        name = name.trim(), description = description.trim(), client = client.trim(),
+                        totalMinutes = totalHours * 60, iconIndex = iconIndex,
+                        isCompleted = existing?.isCompleted ?: false,
+                        archived = existing?.archived ?: false
+                    )
+                    if (existing == null) TimeEntriesRemote.createProject(cloudSession.accessToken, project)
+                    else TimeEntriesRemote.updateProject(cloudSession.accessToken, project)
+                    refreshCloudCatalog(cloudSession)
+                    _createProjectState.value = CreateProjectUiState(createdProjectId = project.id)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    _createProjectState.value = CreateProjectUiState(error = catalogErrorMessage(error))
+                }
+            }
+            return
+        }
         _createProjectState.value = CreateProjectUiState(isSaving = true)
         viewModelScope.launch {
             try {
@@ -279,6 +322,24 @@ class WorkspaceViewModel(
     }
 
     fun finishProject(projectId: String) {
+        if (cloudSession != null) {
+            if (!canManageProjects) return
+            viewModelScope.launch {
+                try {
+                    val project = _uiState.value.projects.firstOrNull { it.id == projectId } ?: return@launch
+                    if (project.archived || project.isCompleted || project.registeredMinutes < project.totalMinutes) return@launch
+                    TimeEntriesRemote.updateProject(cloudSession.accessToken,
+                        ProjectDto(project.id, project.name, project.description, project.client,
+                            project.totalMinutes, project.iconIndex, true, project.archived))
+                    refreshCloudCatalog(cloudSession)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    _catalogError.value = catalogErrorMessage(error)
+                }
+            }
+            return
+        }
         viewModelScope.launch {
             try {
                 requireCatalog().finishProject(_uiState.value.currentUserId, projectId)
@@ -314,6 +375,7 @@ class WorkspaceViewModel(
 
     fun logout() {
         // Eliminar la identidad activa y los datos temporales del formulario.
+        if (cloudSession != null) WidgetCloudCatalog.clear(context)
         savedStateHandle.remove<String>("currentUserId")
         savedStateHandle.remove<String>("userId")
         listOf("date", "hours", "minutes", "task", "description", "selectedTaskId").forEach { savedStateHandle.remove<String>(it) }
@@ -460,6 +522,8 @@ class WorkspaceViewModel(
             val entries = listOf(saved) + state.timeEntries.filterNot { it.id == saved.id }
             state.copy(timeEntries = entries.sortedByDescending { it.date })
         }
+        WidgetCloudCatalog.publish(context, session.user.id, session.accessToken,
+            _uiState.value.projects, _uiState.value.tasks)
         saved
     }
 

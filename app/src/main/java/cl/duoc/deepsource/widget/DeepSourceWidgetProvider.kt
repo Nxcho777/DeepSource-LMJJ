@@ -241,7 +241,7 @@ class DeepSourceWidgetProvider : AppWidgetProvider() {
                 val pending = goAsync()
                 Thread {
                     try {
-                        val tasks = runBlocking { DeepSourceRepository.getInstance(context).getTasks(project) }
+                        val tasks = runBlocking { (if (WidgetCloudCatalog.isCloudMode(context)) WidgetCloudCatalog.tasks(context, project) else DeepSourceRepository.getInstance(context).getTasks(project)) }
                         if (tasks.isNotEmpty()) {
                             val current = tasks.indexOfFirst { it.id == WidgetTimer.taskId(context,id) }
                             val next = tasks[(current + 1) % tasks.size]
@@ -262,7 +262,7 @@ class DeepSourceWidgetProvider : AppWidgetProvider() {
                     val pending = goAsync()
                     Thread {
                         try {
-                            val tasks = runBlocking { DeepSourceRepository.getInstance(context).getTasks(project) }
+                            val tasks = runBlocking { (if (WidgetCloudCatalog.isCloudMode(context)) WidgetCloudCatalog.tasks(context, project) else DeepSourceRepository.getInstance(context).getTasks(project)) }
                             val chosen = tasks.firstOrNull()
                             if (chosen != null) {
                                 WidgetTimer.setTask(context,id,chosen.id,chosen.name)
@@ -296,9 +296,22 @@ class DeepSourceWidgetProvider : AppWidgetProvider() {
                             val userId=context.getSharedPreferences("deepsource_widget_timer",Context.MODE_PRIVATE)
                                 .getString("activeUserId",DeepSourceRepository.DEFAULT_USER_ID)
                                 ?:DeepSourceRepository.DEFAULT_USER_ID
-                            DeepSourceRepository.getInstance(context).addTimeEntry(
-                                project,userId,minutes,LocalDate.now().toString(),"Tiempo registrado desde widget", WidgetTimer.taskId(context,id)
-                            )
+                            if (WidgetCloudCatalog.isCloudMode(context)) {
+                                // Never write cloud entries to the unrelated local Room database.
+                                val token = WidgetCloudCatalog.token(context)
+                                    ?: error("Abre DeepSource e inicia sesión antes de guardar desde el widget")
+                                val taskId = WidgetTimer.taskId(context,id)
+                                    ?: error("Selecciona una tarea antes de guardar")
+                                cl.duoc.deepsource.data.remote.TimeEntriesRemote.create(token,
+                                    cl.duoc.deepsource.data.remote.NewTimeEntryRequest(
+                                        java.util.UUID.randomUUID().toString(), project, taskId,
+                                        LocalDate.now().toString(), minutes, "Tiempo registrado desde widget"))
+                                // Refresh the cloud catalog when the app opens again.
+                            } else {
+                                DeepSourceRepository.getInstance(context).addTimeEntry(
+                                    project,userId,minutes,LocalDate.now().toString(),"Tiempo registrado desde widget", WidgetTimer.taskId(context,id)
+                                )
+                            }
                         }
                         WidgetTimer.clear(context,id)
                     } catch(e: Exception) {

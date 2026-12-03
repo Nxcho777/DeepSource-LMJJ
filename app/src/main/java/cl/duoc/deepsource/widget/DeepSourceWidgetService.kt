@@ -40,10 +40,11 @@ private class ProjectListFactory(
         try {
             projects = runBlocking {
                 withContext(Dispatchers.IO) {
-                    DeepSourceRepository
-                        .getInstance(context)
-                        .getProjects()
-                        .filterNot { it.isCompleted || it.archived }
+                    (if (WidgetCloudCatalog.isCloudMode(context)) {
+                            WidgetCloudCatalog.projects(context)
+                        } else {
+                            DeepSourceRepository.getInstance(context).getProjects()
+                        }).filterNot { it.isCompleted || it.archived }
                 }
             }
         } catch (error: Exception) {

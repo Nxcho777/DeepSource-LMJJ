@@ -9,17 +9,25 @@ import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.client.RestClient;
 @RestController
 class ProjectController {
     private static final Logger LOG = LoggerFactory.getLogger(ProjectController.class);
     private final ProjectRepository repository;
     private final SupabaseProjectsClient supabase;
+    private final RestClient rolesClient;
 
-    ProjectController(ProjectRepository repository, SupabaseProjectsClient supabase) {
+    ProjectController(ProjectRepository repository, SupabaseProjectsClient supabase,
+                      @Value("${supabase.url}") String url,
+                      @Value("${supabase.secret-key}") String secretKey) {
         this.repository = repository;
         this.supabase = supabase;
+        this.rolesClient = RestClient.builder().baseUrl(url)
+                .defaultHeader("apikey", secretKey).build();
     }
 
     @GetMapping("/api/v1/projects")
@@ -33,7 +41,8 @@ class ProjectController {
     }
     @PostMapping("/api/v1/projects")
     @ResponseStatus(HttpStatus.CREATED)
-    Dto create(@RequestBody Dto request) {
+    Dto create(@AuthenticationPrincipal Jwt jwt, @RequestBody Dto request) {
+        requireAdmin(jwt);
         validate(request);
         var project = new Dto(
                 request.id(),
@@ -49,20 +58,64 @@ class ProjectController {
     }
 
     @PutMapping("/api/v1/projects/{id}")
-    Dto update(@PathVariable String id, @RequestBody Dto request) {
+    Dto update(@AuthenticationPrincipal Jwt jwt, @PathVariable String id, @RequestBody Dto request) {
+        requireAdmin(jwt);
         validate(request);
         if (!id.equals(request.id())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ID does not match path");
+        }
+        Dto current = supabase.get(id);
+        if (!Boolean.TRUE.equals(current.isCompleted()) && Boolean.TRUE.equals(request.isCompleted())) {
+            int minutes = registeredMinutes(id);
+            if (minutes < current.totalMinutes()) {
+                throw error(HttpStatus.CONFLICT, "El proyecto aún no alcanza el 100% de sus horas");
+            }
         }
         return supabase.update(id, request);
     }
 
     @DeleteMapping("/api/v1/projects/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void delete(@PathVariable String id) {
+    void delete(@AuthenticationPrincipal Jwt jwt, @PathVariable String id) {
+        requireAdmin(jwt);
         supabase.archive(id);
         LOG.info("DELETE /api/v1/projects/{id}");
     }
+
+    private void requireAdmin(Jwt jwt) {
+        if (jwt == null) throw error(HttpStatus.UNAUTHORIZED, "Sesión requerida");
+        List<AssignedRole> rows = rolesClient.get()
+                .uri(uri -> uri.path("/rest/v1/user_roles")
+                        .queryParam("select", "role")
+                        .queryParam("user_id", "eq." + jwt.getSubject()).build())
+                .retrieve().body(new ParameterizedTypeReference<List<AssignedRole>>() {});
+        if (rows == null || rows.stream().noneMatch(r -> "admin".equals(r.role()))) {
+            throw error(HttpStatus.FORBIDDEN, "Solo el administrador puede modificar proyectos");
+        }
+    }
+
+    private int registeredMinutes(String projectId) {
+        int total = 0;
+        int offset = 0;
+        while (true) {
+            final int pageOffset = offset;
+            List<DurationRow> rows = rolesClient.get()
+                    .uri(uri -> uri.path("/rest/v1/time_entries")
+                            .queryParam("select", "duration_minutes")
+                            .queryParam("project_id", "eq." + projectId)
+                            .queryParam("limit", 500)
+                            .queryParam("offset", pageOffset).build())
+                    .retrieve().body(new ParameterizedTypeReference<List<DurationRow>>() {});
+            if (rows == null || rows.isEmpty()) break;
+            for (DurationRow row : rows) total += row.duration_minutes();
+            if (rows.size() < 500) break;
+            offset += rows.size();
+        }
+        return total;
+    }
+
+    record AssignedRole(String role) {}
+    record DurationRow(@com.fasterxml.jackson.annotation.JsonProperty("duration_minutes") int duration_minutes) {}
 
     private ProjectRow find(String id) {
         return repository.findById(id)

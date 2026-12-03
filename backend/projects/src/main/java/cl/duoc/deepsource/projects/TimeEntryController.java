@@ -63,7 +63,8 @@ class TimeEntryController {
         String role = assignedRole(jwt);
         return new TimeEntryPermissions(
                 canRegisterTime(jwt, role),
-                "supervisor".equals(role));
+                ("supervisor".equals(role) || "admin".equals(role)),
+                "admin".equals(role));
     }
 
     private boolean isTestWriter(Jwt jwt) {
@@ -71,7 +72,7 @@ class TimeEntryController {
     }
 
     private boolean canRegisterTime(Jwt jwt, String role) {
-        return "collaborator".equals(role)
+        return "collaborator".equals(role) || "admin".equals(role)
                 || (role == null && isTestWriter(jwt));
     }
 
@@ -105,7 +106,8 @@ class TimeEntryController {
 
     record TimeEntryPermissions(
             boolean canRegisterTime,
-            boolean canReadTeamHistory
+            boolean canReadTeamHistory,
+            boolean canManageProjects
     ) {}
 
 

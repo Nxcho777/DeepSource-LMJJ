@@ -34,7 +34,8 @@ data class NewTimeEntryRequest(
 
 data class TimeEntryPermissions(
     val canRegisterTime: Boolean,
-    val canReadTeamHistory: Boolean = false
+    val canReadTeamHistory: Boolean = false,
+    val canManageProjects: Boolean = false
 )
 
 private interface TimeEntriesApi {
@@ -60,6 +61,13 @@ private interface TimeEntriesApi {
         @Header("Authorization") authorization: String,
         @Body request: NewTimeEntryRequest
     ): RemoteTimeEntry
+
+    @POST("api/v1/projects")
+    suspend fun createProject(@Header("Authorization") authorization: String, @Body project: ProjectDto): ProjectDto
+
+    @retrofit2.http.PUT("api/v1/projects/{id}")
+    suspend fun updateProject(@Header("Authorization") authorization: String,
+                              @Path("id") id: String, @Body project: ProjectDto): ProjectDto
 
     @GET("api/v1/projects?includeArchived=true")
     suspend fun projects(@Header("Authorization") authorization: String): List<ProjectDto>
@@ -93,6 +101,12 @@ object TimeEntriesRemote {
     }
 
     suspend fun projects(token: String) = projectsApi.projects("Bearer $token")
+
+    suspend fun createProject(token: String, project: ProjectDto) =
+        projectsApi.createProject("Bearer $token", project)
+
+    suspend fun updateProject(token: String, project: ProjectDto) =
+        projectsApi.updateProject("Bearer $token", project.id, project)
 
     suspend fun tasks(token: String) = tasksApi.tasks("Bearer $token")
 

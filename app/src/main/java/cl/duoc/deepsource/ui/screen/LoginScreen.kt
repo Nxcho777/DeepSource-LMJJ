@@ -85,11 +85,25 @@ private val LoginError = DeepSourceColor_FFFF6B6B
 private val InputBorder = DeepSourceColor_26FFFFFF
 
 @Composable
-fun LoginScreen(viewModel: LoginViewModel, onLogin: () -> Unit) {
+fun LoginScreen(
+    viewModel: LoginViewModel,
+    widgetRequest: cl.duoc.deepsource.ui.WidgetNavigationRequest? = null,
+    onLogin: () -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val session = state.session
+    if (state.isRestoringSession) {
+        Box(Modifier.fillMaxSize().background(LoginSurface), contentAlignment = Alignment.Center) {
+            Text("Recuperando sesión…", color = LoginText)
+        }
+        return
+    }
     if (session != null) {
-        ViewerCatalogScreen(session = session, onLogout = viewModel::signOut)
+        ViewerCatalogScreen(session = session, widgetRequest = widgetRequest, onLogout = {
+            cl.duoc.deepsource.widget.WidgetCloudCatalog.clear(context)
+            viewModel.signOut()
+        })
         return
     }
 

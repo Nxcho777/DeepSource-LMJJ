@@ -10,6 +10,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import cl.duoc.deepsource.BuildConfig
 import cl.duoc.deepsource.data.remote.SupabaseAuth
+import cl.duoc.deepsource.data.remote.SupabaseSessionStore
+import android.content.Context
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,13 +31,16 @@ data class LoginUiState(
     val loginError: String? = null,
     val loginMessage: String? = null,
     val session: SupabaseAuthSession? = null,
-    val isSigningIn: Boolean = false
+    val isSigningIn: Boolean = false,
+    val isRestoringSession: Boolean = false
 )
 
-class LoginViewModel(private val savedStateHandle: SavedStateHandle) : ViewModel() {
+class LoginViewModel(private val savedStateHandle: SavedStateHandle, private val context: Context) : ViewModel() {
     companion object {
         val Factory = viewModelFactory {
-            initializer { LoginViewModel(createSavedStateHandle()) }
+            initializer {
+                LoginViewModel(createSavedStateHandle(), this[androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY]!!)
+            }
         }
     }
 
@@ -50,6 +55,31 @@ class LoginViewModel(private val savedStateHandle: SavedStateHandle) : ViewModel
         )
     )
     val uiState: StateFlow<LoginUiState> = _uiState.asStateFlow()
+
+    init {
+        if (authEnabled) restoreSession()
+    }
+
+    private fun restoreSession() {
+        val token = SupabaseSessionStore.load(context) ?: return
+        _uiState.update { it.copy(isRestoringSession = true) }
+        viewModelScope.launch {
+            try {
+                val session = SupabaseAuth.refresh(token)
+                SupabaseSessionStore.save(context, session.refreshToken)
+                _uiState.update { it.copy(session = session) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: HttpException) {
+                // Only discard the saved session if Supabase rejects the refresh token.
+                if (error.code() == 400 || error.code() == 401) SupabaseSessionStore.clear(context)
+            } catch (_: Exception) {
+                // Network failures should not destroy the saved login.
+            } finally {
+                _uiState.update { it.copy(isRestoringSession = false) }
+            }
+        }
+    }
 
     fun setUsername(value: String) {
         savedStateHandle["username"] = value
@@ -106,6 +136,8 @@ class LoginViewModel(private val savedStateHandle: SavedStateHandle) : ViewModel
         viewModelScope.launch {
             try {
                 val session = SupabaseAuth.signIn(email, state.password)
+                if (state.rememberMe) SupabaseSessionStore.save(context, session.refreshToken)
+                else SupabaseSessionStore.clear(context)
                 _uiState.update {
                     it.copy(password = "", session = session)
                 }
@@ -165,6 +197,7 @@ class LoginViewModel(private val savedStateHandle: SavedStateHandle) : ViewModel
         return usernameError == null && passwordError == null
     }
     fun signOut() {
+        SupabaseSessionStore.clear(context)
         _uiState.update {
             it.copy(session = null, password = "", loginError = null, loginMessage = null)
         }

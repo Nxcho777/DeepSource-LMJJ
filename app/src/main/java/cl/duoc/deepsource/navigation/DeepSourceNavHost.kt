@@ -38,6 +38,7 @@ import cl.duoc.deepsource.ui.screen.RegisterTimeScreen
 import cl.duoc.deepsource.ui.viewmodel.LoginViewModel
 import cl.duoc.deepsource.ui.viewmodel.WorkspaceViewModel
 import cl.duoc.deepsource.ui.WidgetNavigationRequest
+import cl.duoc.deepsource.BuildConfig
 
 private const val TRANSITION_DURATION = 367
 private const val EXIT_DURATION = 267
@@ -104,6 +105,8 @@ fun DeepSourceNavHost(
             startDestination == AppDestination.RegisterTime.route
 
     val initialRoute = when {
+        // Supabase requires authentication before honoring widget deep links.
+        BuildConfig.SUPABASE_AUTH_URL.isNotBlank() && (openFromWidget || startDestination == AppDestination.Projects.route || startDestination == AppDestination.Profile.route) -> AppDestination.Login.route
         openFromWidget -> MAIN_ROUTE
         startDestination == AppDestination.Projects.route ||
                 startDestination == AppDestination.Profile.route -> MAIN_ROUTE
@@ -134,7 +137,7 @@ fun DeepSourceNavHost(
             composable(AppDestination.Login.route) {
                 val loginViewModel: LoginViewModel =
                     viewModel(factory = LoginViewModel.Factory)
-                LoginScreen(loginViewModel, onLogin = {
+                LoginScreen(loginViewModel, widgetRequest = widgetRequest, onLogin = {
                     workspaceViewModel.setCurrentUserByEmail(loginViewModel.loginEmail())
                     navController.navigate(MAIN_ROUTE) {
                         popUpTo(AppDestination.Login.route) { inclusive = true }

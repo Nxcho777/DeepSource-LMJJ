@@ -24,7 +24,11 @@ import kotlinx.coroutines.CancellationException
 import cl.duoc.deepsource.data.remote.TimeEntryPermissions
 
 @Composable
-fun ViewerCatalogScreen(session: SupabaseAuthSession, onLogout: () -> Unit) {
+fun ViewerCatalogScreen(
+    session: SupabaseAuthSession,
+    widgetRequest: cl.duoc.deepsource.ui.WidgetNavigationRequest? = null,
+    onLogout: () -> Unit
+) {
     var permissions by remember(session) {
         mutableStateOf<TimeEntryPermissions?>(null)
     }
@@ -72,13 +76,17 @@ fun ViewerCatalogScreen(session: SupabaseAuthSession, onLogout: () -> Unit) {
 
     val workspace: WorkspaceViewModel = viewModel(
         viewModelStoreOwner = owner,
-        factory = WorkspaceViewModel.cloudFactory(context, session, canReadTeamHistory = allowed.canReadTeamHistory)
+        factory = WorkspaceViewModel.cloudFactory(context, session, canReadTeamHistory = allowed.canReadTeamHistory, canManageProjects = allowed.canManageProjects)
     )
 
     DeepSourceAuthenticatedContent(
         workspaceViewModel = workspace,
-        initialTab = AppDestination.Projects.route,
-        widgetRequest = null,
+        initialTab = when (widgetRequest?.destination) {
+            AppDestination.RegisterTime.route -> if (allowed.canRegisterTime) AppDestination.RegisterTime.route else AppDestination.Projects.route
+            AppDestination.Profile.route -> AppDestination.Profile.route
+            else -> AppDestination.Projects.route
+        },
+        widgetRequest = if (allowed.canRegisterTime) widgetRequest else widgetRequest?.takeIf { it.destination != AppDestination.RegisterTime.route },
         onLogout = onLogout,
         canRegisterTime = allowed.canRegisterTime,
         usesSupabase = true
