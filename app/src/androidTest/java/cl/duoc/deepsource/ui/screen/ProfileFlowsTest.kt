@@ -1,5 +1,7 @@
 package cl.duoc.deepsource.ui.screen
 
+import cl.duoc.deepsource.data.repository.testRepository
+
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.lifecycle.SavedStateHandle
@@ -22,7 +24,7 @@ class ProfileFlowsTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val database = Room.inMemoryDatabaseBuilder(context, DeepSourceDatabase::class.java).build()
         try {
-            val vm = WorkspaceViewModel(DeepSourceRepository(database), SavedStateHandle(), {},
+            val vm = WorkspaceViewModel(testRepository(database), SavedStateHandle(mapOf("currentUserId" to "user-1", "userId" to "user-1")), {},
                 TimeEntryNotifier { _, _ -> false }, context)
             compose.setContent { DeepSourceTheme { ProfileScreen(vm, {}, {}, vm::logout) } }
             compose.waitUntil(5_000) { !vm.uiState.value.isLoading }
@@ -31,7 +33,7 @@ class ProfileFlowsTest {
             compose.onNodeWithText("Guardar nombre").performClick()
             compose.waitUntil(5_000) { vm.uiState.value.currentUser?.name == "Nombre de evaluación" }
             compose.onNodeWithText("Privacidad").performScrollTo().performClick()
-            compose.onNodeWithText("Tu cuenta y las horas registradas se guardan en este dispositivo.", substring = true)
+            compose.onNodeWithText("Las horas quedan separadas por cuenta", substring = true)
                 .assertIsDisplayed()
             compose.onNodeWithText("Cerrar", substring = false).performClick()
             compose.onNodeWithText("Cerrar sesión").performScrollTo().performClick()

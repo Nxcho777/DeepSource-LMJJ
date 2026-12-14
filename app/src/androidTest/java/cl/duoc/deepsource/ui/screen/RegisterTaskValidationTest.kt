@@ -1,5 +1,7 @@
 package cl.duoc.deepsource.ui.screen
 
+import cl.duoc.deepsource.data.repository.testRepository
+
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsDisplayed
@@ -33,14 +35,27 @@ class RegisterTaskValidationTest {
         val database = Room.inMemoryDatabaseBuilder(context, DeepSourceDatabase::class.java).build()
         try {
             val viewModel = WorkspaceViewModel(
-                DeepSourceRepository(database), SavedStateHandle(), {}, TimeEntryNotifier { _, _ -> false }, context
+                testRepository(database), SavedStateHandle(mapOf("currentUserId" to "user-1", "userId" to "user-1")), {}, TimeEntryNotifier { _, _ -> false }, context
             )
-            viewModel.setHours("01")
+            viewModel.setHours("72")
+            viewModel.setMinutes("69")
+            viewModel.setDate("malformed")
+            viewModel.setDescription("x".repeat(2001))
             composeRule.setContent { DeepSourceTheme { RegisterTimeScreen(viewModel, {}, {}) } }
             composeRule.waitUntil(5_000) { !viewModel.uiState.value.isLoading }
 
+            composeRule.onNodeWithText("⚠  Selecciona una fecha válida.").assertExists()
+            composeRule.onNodeWithText("⚠  Selecciona entre 0 y 23 horas.").assertExists()
+            composeRule.onNodeWithText("⚠  Selecciona entre 0 y 59 minutos.").assertExists()
+            composeRule.onNodeWithText("⚠  Usa hasta 2000 caracteres en la descripción.").assertExists()
             val save = composeRule.onNodeWithText("Guardar registro")
             save.performScrollTo().assertIsNotEnabled()
+            composeRule.runOnIdle {
+                viewModel.setDate(RegistrationDates().defaultDate.toString())
+                viewModel.setHours("01")
+                viewModel.setMinutes("00")
+                viewModel.setDescription("")
+            }
             val picker = composeRule.onNodeWithText("Seleccionar tarea")
             picker.performScrollTo().performClick()
             composeRule.onNodeWithText("Tareas de Proyecto Atlas").assertExists()
@@ -64,7 +79,7 @@ class RegisterTaskValidationTest {
                     HolidayDto(date.toString(), "Feriado de prueba", true, listOf("Public"))
                 )
             }
-            val vm = WorkspaceViewModel(DeepSourceRepository(database), SavedStateHandle(), {},
+            val vm = WorkspaceViewModel(testRepository(database), SavedStateHandle(mapOf("currentUserId" to "user-1", "userId" to "user-1")), {},
                 TimeEntryNotifier { _, _ -> false }, context, holidays = HolidayRepository(api))
             vm.setDate(date.toString())
             composeRule.setContent { DeepSourceTheme { RegisterTimeScreen(vm, {}, {}) } }

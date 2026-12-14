@@ -16,6 +16,29 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28])
 class TimeEntryNotifierTest {
     @Test
+    fun notificationsAndVisibleContentAreScopedToTheActiveAccount() {
+        val context: Context = RuntimeEnvironment.getApplication()
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val alice = AndroidTimeEntryNotifier(context, "alice") { true }
+        val bob = AndroidTimeEntryNotifier(context, "bob") { true }
+        val entry = TimeEntry("same-id", "project", "alice", 15, "2026-12-10", "")
+        NotificationPermissionStore(context, "alice").setNotificationsEnabled(true)
+        assertFalse(NotificationPermissionStore(context, "bob").notificationsEnabled())
+        assertFalse(bob.notifySaved(entry.copy(userId = "bob"), "Bob"))
+        NotificationPermissionStore(context, "bob").setNotificationsEnabled(true)
+        assertFalse(bob.notifySaved(entry, "Alice"))
+        assertTrue(alice.notifySaved(entry, "Alice"))
+        assertTrue(bob.notifySaved(entry.copy(userId = "bob"), "Bob"))
+        assertEquals(2, manager.activeNotifications.size)
+        AndroidTimeEntryNotifier.clearForOtherAccounts(context, "bob")
+        val active = manager.activeNotifications.single()
+        assertTrue(active.notification.extras.getString(Notification.EXTRA_TEXT)!!.endsWith("Bob"))
+        AndroidTimeEntryNotifier.clearForOtherAccounts(context, null)
+        assertTrue(manager.activeNotifications.isEmpty())
+        assertTrue(NotificationPermissionStore(context, "alice").notificationsEnabled())
+    }
+
+    @Test
     fun respectsOptInAndPostsOneNotificationPerSavedEntry() {
         val context: Context = RuntimeEnvironment.getApplication()
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -30,7 +53,7 @@ class TimeEntryNotifierTest {
         assertTrue(notifier.notifySaved(entry, "Atlas"))
         assertTrue(notifier.notifySaved(entry, "Atlas"))
         val active = manager.activeNotifications.single()
-        assertEquals("entry-ev4", active.tag)
+        assertTrue(active.tag.endsWith("/entry-ev4"))
         assertEquals("Horas registradas correctamente", active.notification.extras.getString(Notification.EXTRA_TITLE))
         assertEquals("Se registraron 1 h 15 min en Atlas", active.notification.extras.getString(Notification.EXTRA_TEXT))
         assertNotNull(active.notification.contentIntent)

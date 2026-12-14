@@ -36,6 +36,7 @@ import cl.duoc.deepsource.ui.screen.ProfileScreen
 import cl.duoc.deepsource.ui.screen.ProjectsScreen
 import cl.duoc.deepsource.ui.screen.RegisterTimeScreen
 import cl.duoc.deepsource.ui.viewmodel.LoginViewModel
+import cl.duoc.deepsource.ui.viewmodel.AdminManagementViewModel
 import cl.duoc.deepsource.ui.viewmodel.WorkspaceViewModel
 import cl.duoc.deepsource.ui.WidgetNavigationRequest
 
@@ -89,90 +90,13 @@ private fun directionalExit(
     )
 }
 
-private const val MAIN_ROUTE = "deepsource_main"
-
 @Composable
-fun DeepSourceNavHost(
-    navController: NavHostController,
-    startDestination: String = AppDestination.Splash.route,
-    workspaceViewModel: WorkspaceViewModel,
-    widgetRequest: WidgetNavigationRequest? = null
-) {
-    // El NavHost exterior solo cambia entre Splash, Login y la aplicación autenticada.
-    // La barra se crea DENTRO de MAIN_ROUTE, nunca sobre Login.
-    val openFromWidget = widgetRequest != null ||
-            startDestination == AppDestination.RegisterTime.route
-
-    val initialRoute = when {
-        openFromWidget -> MAIN_ROUTE
-        startDestination == AppDestination.Projects.route ||
-                startDestination == AppDestination.Profile.route -> MAIN_ROUTE
-        else -> startDestination
-    }
-
-    Box(Modifier.fillMaxSize()) {
-        DeepSourceAnimatedBackground(modifier = Modifier.fillMaxSize())
-
-        NavHost(
-            navController = navController,
-            startDestination = initialRoute,
-            modifier = Modifier.fillMaxSize(),
-            enterTransition = { EnterTransition.None },
-            exitTransition = { ExitTransition.None },
-            popEnterTransition = { EnterTransition.None },
-            popExitTransition = { ExitTransition.None }
-        ) {
-            composable(AppDestination.Splash.route) {
-                SplashScreen(onSplashFinished = {
-                    navController.navigate(AppDestination.Login.route) {
-                        popUpTo(AppDestination.Splash.route) { inclusive = true }
-                        launchSingleTop = true
-                    }
-                })
-            }
-
-            composable(AppDestination.Login.route) {
-                val loginViewModel: LoginViewModel =
-                    viewModel(factory = LoginViewModel.Factory)
-                LoginScreen(loginViewModel, onLogin = {
-                    workspaceViewModel.setCurrentUserByEmail(loginViewModel.loginEmail())
-                    navController.navigate(MAIN_ROUTE) {
-                        popUpTo(AppDestination.Login.route) { inclusive = true }
-                        launchSingleTop = true
-                    }
-                })
-            }
-
-            composable(MAIN_ROUTE) {
-                DeepSourceAuthenticatedContent(
-                    workspaceViewModel = workspaceViewModel,
-                    initialTab = when (startDestination) {
-                        AppDestination.RegisterTime.route -> AppDestination.RegisterTime.route
-                        AppDestination.Profile.route -> AppDestination.Profile.route
-                        else -> if (openFromWidget) AppDestination.RegisterTime.route
-                        else AppDestination.Projects.route
-                    },
-                    widgetRequest = widgetRequest,
-                    onLogout = {
-                        workspaceViewModel.logout()
-                        navController.navigate(AppDestination.Login.route) {
-                            popUpTo(MAIN_ROUTE) { inclusive = true }
-                            launchSingleTop = true
-                            restoreState = false
-                        }
-                    }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DeepSourceAuthenticatedContent(
+internal fun DeepSourceAuthenticatedContent(
     workspaceViewModel: WorkspaceViewModel,
     initialTab: String,
     widgetRequest: WidgetNavigationRequest?,
-    onLogout: () -> Unit
+    onLogout: () -> Unit,
+    administration: AdminManagementViewModel? = null
 ) {
     val tabsController = rememberNavController()
     val density = LocalDensity.current
@@ -265,7 +189,8 @@ private fun DeepSourceAuthenticatedContent(
                     onRegisterTime = {
                         tabsController.navigateTab(AppDestination.RegisterTime.route)
                     },
-                    onLogout = onLogout
+                    onLogout = onLogout,
+                    administration = administration
                 )
             }
         }

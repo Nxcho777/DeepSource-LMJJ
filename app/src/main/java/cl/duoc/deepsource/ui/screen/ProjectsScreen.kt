@@ -49,6 +49,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -64,6 +66,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
@@ -88,6 +92,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,18 +103,28 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cl.duoc.deepsource.R
+import cl.duoc.deepsource.domain.model.InitialTaskDraft
 import cl.duoc.deepsource.domain.model.Project
 import cl.duoc.deepsource.domain.model.ProjectStatus
 import cl.duoc.deepsource.ui.component.DeepSourceBottomNavigation
 import cl.duoc.deepsource.ui.component.DeepSourceTab
 import cl.duoc.deepsource.ui.animation.motionDurationMillis
 import cl.duoc.deepsource.ui.viewmodel.WorkspaceViewModel
+import cl.duoc.deepsource.ui.viewmodel.ProjectCategory
+import cl.duoc.deepsource.ui.viewmodel.CatalogPhase
+import cl.duoc.deepsource.ui.viewmodel.CatalogRequest
+import cl.duoc.deepsource.ui.viewmodel.refreshesConfirmedResult
+import cl.duoc.deepsource.ui.component.CatalogFeedback
+import cl.duoc.deepsource.ui.component.SkeletonKind
+import cl.duoc.deepsource.ui.component.SkeletonRows
 import androidx.compose.foundation.border
 import cl.duoc.deepsource.ui.components.DeepSourceAnimatedBackground
 
@@ -126,7 +141,7 @@ private val GlassBorder = DeepSourceWhiteOverlay09
 fun ProjectsScreen(viewModel: WorkspaceViewModel, onRegisterTime: () -> Unit, onProfile: () -> Unit) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var statusLegendExpanded by remember { mutableStateOf(false) }
-    var showCompleted by remember { mutableStateOf(false) }
+    var category by rememberSaveable { mutableStateOf(ProjectCategory.ACTIVE) }
     var createDialogOpen by remember { mutableStateOf(false) }
     var projectToFinish by remember { mutableStateOf<Project?>(null) }
     var projectDetailsId by remember { mutableStateOf<String?>(null) }
@@ -136,7 +151,7 @@ fun ProjectsScreen(viewModel: WorkspaceViewModel, onRegisterTime: () -> Unit, on
     val createState by viewModel.createProjectState.collectAsStateWithLifecycle()
     LaunchedEffect(createState.createdProjectId) {
         if (createState.createdProjectId != null) {
-            showCompleted = false
+            category = ProjectCategory.ACTIVE
             createDialogOpen = false
             projectToEdit = null
             viewModel.resetCreateProjectState()
@@ -149,9 +164,9 @@ fun ProjectsScreen(viewModel: WorkspaceViewModel, onRegisterTime: () -> Unit, on
             projectToFinish = null
         }
     }
-    val activeProjects = state.projects.filter { !it.archived && it.status != ProjectStatus.Finished }
-    val completedProjects = state.projects.filter { it.archived || it.status == ProjectStatus.Finished }
-    val visibleProjects = if (showCompleted) completedProjects else activeProjects
+    val groupedProjects = state.projectsByCategory
+    val visibleProjects = groupedProjects[category].orEmpty()
+    val phase = state.catalogPhase(visibleProjects.isNotEmpty())
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -164,7 +179,7 @@ fun ProjectsScreen(viewModel: WorkspaceViewModel, onRegisterTime: () -> Unit, on
                 .statusBarsPadding(),
             contentPadding = PaddingValues(bottom = 132.dp)
         ) {
-            item { ProjectsHeader(onProfile = onProfile) }
+            item { ProjectsHeader(onProfile = onProfile, userName = state.currentUser?.name) }
             item {
                 Column(
                     modifier = Modifier.padding(start = 16.dp, top = 20.dp, end = 16.dp),
@@ -205,48 +220,19 @@ fun ProjectsScreen(viewModel: WorkspaceViewModel, onRegisterTime: () -> Unit, on
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Box(modifier = Modifier.weight(1f)) {
-                            ProjectFilter(
-                                showCompleted = showCompleted,
-                                activeCount = activeProjects.size,
-                                completedCount = completedProjects.size,
-                                onShowActive = { showCompleted = false },
-                                onShowCompleted = { showCompleted = true }
-                            )
-                        }
-
-                        if (isAdmin) Surface(
-                            modifier = Modifier.clip(RoundedCornerShape(14.dp)).clickable {
-                                viewModel.resetCreateProjectState()
-                                createDialogOpen = true
-                            },
-                            color = DeepSourceTealAccentOverlay03,
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, PrimaryTeal)
-                        ) {
-                            Row(Modifier.padding(horizontal = 9.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("+", color = PrimaryTeal, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                                Text("Crear", color = MainText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
+                    ProjectFilters(category, groupedProjects, onSelect = { category = it },
+                        onCreate = if (isAdmin) ({
+                            viewModel.resetCreateProjectState()
+                            createDialogOpen = true
+                        }) else null)
                 }
             }
             item { Spacer(Modifier.height(16.dp)) }
-            if (state.isLoading) {
-                item { Text("Cargando proyectos...", color = MutedText, modifier = Modifier.padding(horizontal = 16.dp)) }
-            } else if (state.error != null) {
-                item { Text(state.error.orEmpty(), color = DeepSourceRedAccent01, modifier = Modifier.padding(horizontal = 16.dp)) }
-            }
-            if (!state.isLoading && state.error == null && visibleProjects.isEmpty()) {
+            if (phase == CatalogPhase.EMPTY ||
+                phase == CatalogPhase.REFRESHING && visibleProjects.isEmpty() && state.catalogRequest.refreshesConfirmedResult) {
                 item {
                     Text(
-                        text = if (showCompleted) "Todavía no tienes proyectos completados." else "No hay proyectos activos.",
+                        text = category.emptyMessage,
                         color = MutedText,
                         fontSize = 13.sp,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp)
@@ -255,12 +241,18 @@ fun ProjectsScreen(viewModel: WorkspaceViewModel, onRegisterTime: () -> Unit, on
             }
             item {
                 TextButton(onClick = viewModel::refreshCatalog) { Text("Actualizar catálogo", color = PrimaryTeal) }
-                catalogError?.let { Text(it, color = DeepSourceRedAccent01, modifier = Modifier.padding(horizontal = 16.dp)) }
+                CatalogFeedback(phase, state.catalogRequest, Modifier.padding(horizontal = 16.dp), error = state.error)
+                if (state.catalogRequest !is CatalogRequest.Failed) {
+                    catalogError?.let { Text(it, color = DeepSourceRedAccent01, modifier = Modifier.padding(horizontal = 16.dp)) }
+                }
+            }
+            if (phase == CatalogPhase.INITIAL) item {
+                SkeletonRows(SkeletonKind.PROJECT, Modifier.padding(horizontal = 16.dp, vertical = 5.5.dp))
             }
             items(visibleProjects, key = { it.id }) { project ->
                 ProjectCard(
                     project = project,
-                    selected = project.id == state.selectedProjectId,
+                    selected = !project.archived && project.id == state.selectedProjectId,
                     onClick = {
                         if (project.archived) {
                             projectDetailsId = project.id
@@ -271,7 +263,7 @@ fun ProjectsScreen(viewModel: WorkspaceViewModel, onRegisterTime: () -> Unit, on
                     },
                     iconRes = projectIconResource(project.iconIndex),
                     onLongClick = { projectDetailsId = project.id },
-                    onFinish = if (isAdmin && !project.archived && project.status != ProjectStatus.Finished && project.progress >= 1f) {
+                    onFinish = if (state.canManageTasks && !project.archived && project.status != ProjectStatus.Finished && project.progress >= 1f) {
                         { projectToFinish = project }
                     } else null,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.5.dp)
@@ -279,12 +271,19 @@ fun ProjectsScreen(viewModel: WorkspaceViewModel, onRegisterTime: () -> Unit, on
             }
         }
         projectDetailsId?.let { id ->
-            state.projects.firstOrNull { it.id == id }?.let { project ->
+            state.visibleProjects.firstOrNull { it.id == id }?.let { project ->
+                val projectTasks = state.tasks.filter { it.projectId == id }
+                val history = state.historyFor(id)
                 ProjectStatisticsDialog(
                     project = project,
-                    entries = state.timeEntries.filter { it.projectId == id },
+                    entries = history,
+                    participantNames = state.participantNames[id].orEmpty(),
                     users = state.users,
-                    tasks = state.tasks.filter { it.projectId == id },
+                    tasks = projectTasks,
+                    historyPhase = state.catalogPhase(history.isNotEmpty()),
+                    catalogRequest = state.catalogRequest,
+                    catalogError = state.error,
+                    onRetry = viewModel::refreshCatalog,
                     iconRes = projectIconResource(project.iconIndex),
                     onDismiss = { projectDetailsId = null },
                     onEdit = if (isAdmin && !project.archived) ({
@@ -297,7 +296,9 @@ fun ProjectsScreen(viewModel: WorkspaceViewModel, onRegisterTime: () -> Unit, on
                         projectDetailsId = null
                         projectToDelete = project
                     }) else null
-                )
+                ) {
+                    ProjectTasksSection(project, projectTasks, state.canManageTasks, viewModel)
+                }
             } ?: run { projectDetailsId = null }
         }
         if (isAdmin) projectToDelete?.let { project ->
@@ -314,7 +315,7 @@ fun ProjectsScreen(viewModel: WorkspaceViewModel, onRegisterTime: () -> Unit, on
                 dismissButton = { TextButton(onClick = { projectToDelete = null }) { Text("Cancelar") } }
             )
         }
-        if (isAdmin) projectToFinish?.let { project ->
+        if (state.canManageTasks) projectToFinish?.let { project ->
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = { projectToFinish = null },
                 title = { Text("Terminar proyecto", color = MainText) },
@@ -336,6 +337,7 @@ fun ProjectsScreen(viewModel: WorkspaceViewModel, onRegisterTime: () -> Unit, on
                 project = projectToEdit,
                 isSaving = createState.isSaving,
                 error = createState.error,
+                fields = createState.fields,
                 onDismiss = {
                     if (!createState.isSaving) {
                         createDialogOpen = false
@@ -343,8 +345,8 @@ fun ProjectsScreen(viewModel: WorkspaceViewModel, onRegisterTime: () -> Unit, on
                         viewModel.resetCreateProjectState()
                     }
                 },
-                onCreate = { name, client, description, hours, iconIndex ->
-                    viewModel.createProject(name, client, description, hours, iconIndex, projectToEdit)
+                onCreate = { name, client, description, hours, iconIndex, tasks ->
+                    viewModel.createProject(name, client, description, hours, iconIndex, projectToEdit, tasks)
                 }
             )
         }
@@ -368,7 +370,7 @@ private fun ProjectsAmbientBackground() {
 }
 
 @Composable
-private fun ProjectsHeader(onProfile: () -> Unit) {
+private fun ProjectsHeader(onProfile: () -> Unit, userName: String?) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -404,7 +406,7 @@ private fun ProjectsHeader(onProfile: () -> Unit) {
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "MS",
+                    text = profileInitials(userName),
                     color = PrimaryTeal,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp
@@ -435,44 +437,44 @@ private fun ProjectIntro(userName: String) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ProjectFilter(
-    showCompleted: Boolean,
-    activeCount: Int,
-    completedCount: Int,
-    onShowActive: () -> Unit,
-    onShowCompleted: () -> Unit
+private fun ProjectFilters(
+    selected: ProjectCategory,
+    projects: Map<ProjectCategory, List<Project>>,
+    onSelect: (ProjectCategory) -> Unit,
+    onCreate: (() -> Unit)?
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        Surface(
-            modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onShowActive),
-            color = if (!showCompleted) ActiveTeal else DeepSourceWhiteOverlay04,
-            shape = RoundedCornerShape(50),
-            border = if (showCompleted) BorderStroke(1.dp, GlassBorder) else null
-        ) {
-            Text(
-                "Activos · $activeCount",
-                color = if (!showCompleted) DeepSourceWhite else MutedText,
-                fontWeight = if (!showCompleted) FontWeight.Bold else FontWeight.Normal,
-                fontSize = 11.sp,
-                maxLines = 1,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
-            )
+    FlowRow(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        for (category in ProjectCategory.entries) {
+            val active = selected == category
+            val shape = RoundedCornerShape(50)
+            Surface(
+                modifier = Modifier.align(Alignment.CenterVertically).clip(shape)
+                    .selectable(active, role = Role.Tab, onClick = { onSelect(category) }),
+                color = if (active) ActiveTeal else DeepSourceWhiteOverlay04,
+                shape = shape,
+                border = if (active) null else BorderStroke(1.dp, GlassBorder)
+            ) {
+                Text("${category.label} · ${projects[category].orEmpty().size}",
+                    color = if (active) DeepSourceWhite else MutedText,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp))
+            }
         }
-        Surface(
-            modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onShowCompleted),
-            color = if (showCompleted) ActiveTeal else DeepSourceWhiteOverlay04,
-            shape = RoundedCornerShape(50),
-            border = if (!showCompleted) BorderStroke(1.dp, GlassBorder) else null
+        if (onCreate != null) Surface(
+            modifier = Modifier.align(Alignment.CenterVertically).clip(RoundedCornerShape(14.dp)).clickable(onClick = onCreate),
+            color = DeepSourceTealAccentOverlay03,
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, PrimaryTeal)
         ) {
-            Text(
-                "Completados · $completedCount",
-                color = if (showCompleted) DeepSourceWhite else MutedText,
-                fontWeight = if (showCompleted) FontWeight.Bold else FontWeight.Normal,
-                fontSize = 11.sp,
-                maxLines = 1,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
-            )
+            Row(Modifier.padding(horizontal = 9.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("+", color = PrimaryTeal, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text("Crear", color = MainText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            }
         }
     }
 }
@@ -563,7 +565,7 @@ private fun LegendChevron(expanded: Boolean) {
 @Composable
 fun ProjectCard(project: Project, selected: Boolean, onClick: () -> Unit, iconRes: Int = R.drawable.ic_icono_1, modifier: Modifier = Modifier, onFinish: (() -> Unit)? = null, onLongClick: () -> Unit = {}) {
     val accent = Color(project.status.color)
-    val isFinished = project.status == ProjectStatus.Finished
+    val isFinished = !project.archived && project.status == ProjectStatus.Finished
     val completionPulse = rememberInfiniteTransition(label = "Pulso de proyecto terminado")
     val pulseAlpha by completionPulse.animateFloat(
         initialValue = 1f,
@@ -692,16 +694,19 @@ private fun CreateProjectDialog(
     isSaving: Boolean,
     error: String?,
     onDismiss: () -> Unit,
-    onCreate: (String, String, String, Int, Int) -> Unit
+    fields: cl.duoc.deepsource.domain.model.CatalogFieldErrors?,
+    onCreate: (String, String, String, String, Int, List<InitialTaskDraft>) -> Unit
 ) {
     var name by remember(project?.id) { mutableStateOf(project?.name.orEmpty()) }
     var client by remember(project?.id) { mutableStateOf(project?.client.orEmpty()) }
     var description by remember(project?.id) { mutableStateOf(project?.description.orEmpty()) }
     var hours by remember(project?.id) { mutableStateOf(project?.let { (it.totalMinutes / 60).toString() } ?: "40") }
     var selectedIcon by remember(project?.id) { mutableStateOf(project?.iconIndex ?: 0) }
-    val parsedHours = hours.toIntOrNull()
-    val valid = name.isNotBlank() && client.isNotBlank() && description.isNotBlank() &&
-            parsedHours != null && parsedHours in 1..100000
+    var initialTasks by remember(project?.id) { mutableStateOf(emptyList<InitialTaskDraft>()) }
+    val nameError = fields?.name
+    val clientError = fields?.client
+    val descriptionError = fields?.description
+    val hoursError = fields?.hours
     val colors = OutlinedTextFieldDefaults.colors(
         focusedTextColor = MainText, unfocusedTextColor = MainText,
         focusedBorderColor = PrimaryTeal, unfocusedBorderColor = GlassBorder,
@@ -710,6 +715,7 @@ private fun CreateProjectDialog(
     )
 
     Dialog(onDismissRequest = { if (!isSaving) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val focus = LocalFocusManager.current
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).imePadding()
                 .clip(RoundedCornerShape(24.dp)).background(DeepSourceDarkSurface06.copy(alpha = 0.75f))
@@ -720,14 +726,18 @@ private fun CreateProjectDialog(
             Text(if (project == null) "Crear proyecto" else "Editar proyecto", color = MainText, fontSize = 21.sp, fontWeight = FontWeight.Bold)
             if (project == null) Text("Agrega un proyecto a tu espacio de trabajo.", color = MutedText, fontSize = 13.sp)
             OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nombre del proyecto") },
-                modifier = Modifier.fillMaxWidth(), singleLine = true, colors = colors)
+                modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !isSaving, colors = colors, isError = nameError != null,
+                supportingText = nameError?.let { { Text("⚠  $it") } })
             OutlinedTextField(value = client, onValueChange = { client = it }, label = { Text("Cliente o empresa") },
-                modifier = Modifier.fillMaxWidth(), singleLine = true, colors = colors)
+                modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !isSaving, colors = colors, isError = clientError != null,
+                supportingText = clientError?.let { { Text("⚠  $it") } })
             OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Descripción") },
-                modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 3, colors = colors)
+                modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 3, enabled = !isSaving, colors = colors, isError = descriptionError != null,
+                supportingText = descriptionError?.let { { Text("⚠  $it") } })
             OutlinedTextField(value = hours, onValueChange = { value -> hours = value.filter(Char::isDigit).take(6) },
-                label = { Text("Horas estimadas") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), colors = colors)
+                label = { Text("Horas estimadas") }, modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !isSaving,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), colors = colors, isError = hoursError != null,
+                supportingText = hoursError?.let { { Text("⚠  $it") } })
             Text("Ícono del proyecto", color = MainText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             LazyRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -754,11 +764,15 @@ private fun CreateProjectDialog(
                 }
             }
             Text("Desliza para ver más iconos", color = MutedText, fontSize = 11.sp)
+            fields?.icon?.let { Text("⚠  $it", color = DeepSourceRedAccent05, fontSize = 12.sp) }
+            if (project == null) ProjectInitialTasksFields(initialTasks, !isSaving) { initialTasks = it }
             if (error != null) Text(error, color = DeepSourceRedAccent05, fontSize = 12.sp)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onDismiss, enabled = !isSaving) { Text("Cancelar", color = MutedText) }
-                Button(onClick = { if (valid) onCreate(name, client, description, parsedHours!!, selectedIcon) },
-                    enabled = valid && !isSaving,
+                Button(onClick = {
+                    focus.clearFocus()
+                    onCreate(name, client, description, hours, selectedIcon, initialTasks)
+                }, enabled = !isSaving,
                     colors = ButtonDefaults.buttonColors(containerColor = ActiveTeal),
                     shape = RoundedCornerShape(12.dp)) {
                     Text(if (isSaving) "Guardando..." else if (project == null) "Crear proyecto" else "Guardar cambios", color = DeepSourceWhite)

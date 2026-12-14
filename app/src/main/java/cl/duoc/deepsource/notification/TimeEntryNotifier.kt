@@ -23,11 +23,12 @@ fun interface TimeEntryNotifier {
 
 class AndroidTimeEntryNotifier(
     context: Context,
+    private val ownerId: String? = null,
     private val canPost: (Context) -> Boolean = ::canPostNotifications
 ) : TimeEntryNotifier {
     private val appContext = context.applicationContext
     private val manager = appContext.getSystemService(NotificationManager::class.java)
-    private val permissionStore = NotificationPermissionStore(appContext)
+    private val permissionStore = NotificationPermissionStore(appContext, ownerId)
 
     init {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -40,7 +41,7 @@ class AndroidTimeEntryNotifier(
     }
 
     override fun notifySaved(entry: TimeEntry, projectName: String): Boolean {
-        if (!permissionStore.notificationsEnabled() || !canPost(appContext)) return false
+        if ((ownerId != null && ownerId != entry.userId) || !permissionStore.notificationsEnabled() || !canPost(appContext)) return false
 
         // No destination extra: a cold launch starts at Login, and a warm launch keeps its task.
         val launchIntent = Intent(appContext, MainActivity::class.java).apply {
@@ -57,15 +58,29 @@ class AndroidTimeEntryNotifier(
             .setContentText(notificationContent(entry.durationMinutes, projectName))
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
         // A stable tag prevents a retry for this entry from creating a second visible alert.
-        manager.notify(entry.id, 0, notification)
+        manager.notify(accountPrefix(ownerId) + entry.id, 0, notification)
         return true
     }
 
     companion object {
         const val CHANNEL_ID = "time_entry_saved"
+
+        private fun accountPrefix(ownerId: String?): String = "worklog/" +
+            (ownerId?.let { cl.duoc.deepsource.data.local.DeepSourceDatabase.accountDatabaseName(it) } ?: "legacy") + "/"
+
+        fun clearForOtherAccounts(context: Context, ownerId: String?) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+            val manager = context.getSystemService(NotificationManager::class.java)
+            val keep = ownerId?.let(::accountPrefix)
+            manager.activeNotifications.filter { notification ->
+                notification.notification.channelId == CHANNEL_ID &&
+                    (keep == null || notification.tag?.startsWith(keep) != true)
+            }.forEach { manager.cancel(it.tag, it.id) }
+        }
 
         fun canPostNotifications(context: Context): Boolean =
             (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||

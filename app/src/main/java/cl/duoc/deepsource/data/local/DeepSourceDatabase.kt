@@ -10,11 +10,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [ProjectEntity::class, UserEntity::class, TimeEntryEntity::class, SeedStateEntity::class, ProjectTaskEntity::class],
-    version = 9,
+    version = 11,
     exportSchema = true
 )
 abstract class DeepSourceDatabase : RoomDatabase() {
     abstract fun dao(): DeepSourceDao
+    internal val syncMutex = kotlinx.coroutines.sync.Mutex()
 
     companion object {
         private const val DATABASE_NAME = "deepsource.db"
@@ -118,6 +119,30 @@ abstract class DeepSourceDatabase : RoomDatabase() {
             }
         }
 
+        private val migration9To10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE projects ADD COLUMN accessible INTEGER NOT NULL DEFAULT 1")
+            }
+        }
+
+        internal val migration10To11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE time_entries ADD COLUMN syncState TEXT NOT NULL DEFAULT 'LOCAL_ONLY'")
+            }
+        }
+
+        private val accountDatabases = mutableMapOf<String, DeepSourceDatabase>()
+
+        internal fun accountDatabaseName(uid: String): String {
+            require(uid.isNotBlank())
+            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(uid.toByteArray(Charsets.UTF_8))
+            return "deepsource-" + digest.joinToString("") { "%02x".format(it) } + ".db"
+        }
+
+        fun forAccount(context: Context, uid: String): DeepSourceDatabase = synchronized(accountDatabases) {
+            accountDatabases.getOrPut(uid) { openDatabase(context, accountDatabaseName(uid)) }
+        }
+
         @Volatile private var instance: DeepSourceDatabase? = null
 
         fun getInstance(context: Context): DeepSourceDatabase = instance ?: synchronized(this) {
@@ -126,7 +151,7 @@ abstract class DeepSourceDatabase : RoomDatabase() {
 
         internal fun openDatabase(context: Context, name: String): DeepSourceDatabase =
             Room.databaseBuilder(context.applicationContext, DeepSourceDatabase::class.java, name)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, migration9To10, migration10To11)
                 .build()
     }
 }

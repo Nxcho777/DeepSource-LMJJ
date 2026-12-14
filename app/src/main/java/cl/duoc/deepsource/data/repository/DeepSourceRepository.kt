@@ -3,22 +3,29 @@ package cl.duoc.deepsource.data.repository
 import android.content.Context
 import androidx.room.withTransaction
 import cl.duoc.deepsource.data.local.DeepSourceDatabase
-import cl.duoc.deepsource.data.local.SeedStateEntity
 import cl.duoc.deepsource.data.local.toDomain
 import cl.duoc.deepsource.data.local.toEntity
-import cl.duoc.deepsource.data.mock.MockData
 import cl.duoc.deepsource.domain.model.ProjectTask
 import cl.duoc.deepsource.data.local.ProjectTaskEntity
 import cl.duoc.deepsource.domain.model.Project
+import cl.duoc.deepsource.domain.model.RegistrationDates
 import cl.duoc.deepsource.domain.model.TimeEntry
+import cl.duoc.deepsource.domain.model.SyncState
 import cl.duoc.deepsource.domain.model.User
+import java.time.Clock
+import java.time.ZoneId
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 
-class DeepSourceRepository(private val database: DeepSourceDatabase) {
+class DeepSourceRepository(
+    private val database: DeepSourceDatabase,
+    private val account: User? = null,
+    private val registrationClock: Clock = Clock.system(ZoneId.of("America/Santiago")),
+    private val seedTestData: suspend () -> Unit = {}
+) {
     private val dao = database.dao()
 
     fun observeProjects(): Flow<List<Project>> = flow {
@@ -70,6 +77,12 @@ class DeepSourceRepository(private val database: DeepSourceDatabase) {
         return dao.getUser(userId)?.toDomain()
     }
 
+    internal suspend fun prepareWorkspace(user: User) = database.withTransaction {
+        val previous = dao.getUser(user.id)?.toDomain()
+        if (previous != null && previous.role != user.role) dao.hideCatalog()
+        dao.upsertUser(user.copy(name = previous?.name ?: user.name).toEntity())
+    }
+
     suspend fun renameUser(userId: String, name: String) {
         val cleanName = name.trim()
         require(cleanName.length in 1..100) { "Ingresa un nombre de entre 1 y 100 caracteres." }
@@ -78,16 +91,29 @@ class DeepSourceRepository(private val database: DeepSourceDatabase) {
     }
 
     suspend fun addTimeEntry(projectId: String, userId: String, durationMinutes: Int, date: String, note: String, taskId: String? = null): TimeEntry {
+        if (account != null) {
+            check(account.id == userId && account.role.canRegisterTime) { "No tienes permiso para registrar estas horas." }
+            val day = java.time.LocalDate.parse(date)
+            require(RegistrationDates(registrationClock).allows(day)) { "Fecha de registro fuera del período permitido." }
+            require(taskId != null) { "Selecciona una tarea disponible." }
+        }
         require(durationMinutes > 0) { "La duración debe ser mayor que cero." }
+        if (account != null) require(durationMinutes <= 1440) { "La duración máxima es de 1440 minutos." }
+        require(note.length <= 2000) { "Usa hasta 2000 caracteres en la descripción." }
         require(date.isNotBlank()) { "La fecha es obligatoria." }
         seedIfNeeded()
         return database.withTransaction {
             val project = requireNotNull(dao.getProject(projectId)) { "Proyecto no encontrado." }
+            if (account != null) {
+                require(!project.archived && !project.isCompleted) { "El proyecto ya no está disponible." }
+                require(dao.getTask(checkNotNull(taskId))?.archived == false) { "La tarea ya no está disponible." }
+            }
             requireNotNull(dao.getUser(userId)) { "Usuario no encontrado." }
             require(project.registeredMinutes <= Int.MAX_VALUE - durationMinutes) { "El total de minutos excede el límite." }
             val selectedTask = taskId?.let { requireNotNull(dao.getTask(it)) { "Tarea no encontrada." } }
             require(selectedTask == null || selectedTask.projectId == projectId) { "La tarea no pertenece al proyecto." }
-            val entry = TimeEntry(UUID.randomUUID().toString(), projectId, userId, durationMinutes, date, note, selectedTask?.id)
+            val entry = TimeEntry(UUID.randomUUID().toString(), projectId, userId, durationMinutes, date, note, selectedTask?.id,
+                if (account == null) SyncState.LOCAL_ONLY else SyncState.PENDING)
             dao.insertTimeEntry(entry.toEntity())
             check(dao.addMinutes(projectId, durationMinutes) == 1) { "No se pudieron actualizar los minutos del proyecto." }
             entry
@@ -143,38 +169,11 @@ class DeepSourceRepository(private val database: DeepSourceDatabase) {
         check(dao.getUser(actorUserId)?.role == "ADMIN") { "No tienes permisos de administrador." }
     }
 
-    suspend fun seedIfNeeded() {
-        database.withTransaction {
-            if (!dao.isSeeded()) {
-                if (dao.businessRowCount() == 0) {
-                    // These minutes already include the historical seed entry; do not add it again.
-                    dao.insertUsers(MockData.users.map { it.toEntity() })
-                    dao.insertProjects(MockData.projects.map { it.toEntity() })
-                    dao.insertTimeEntries(MockData.timeEntries.map { it.toEntity() })
-                    MockData.projects.forEach { project ->
-                        dao.insertTask(ProjectTaskEntity("general-" + project.id, project.id, "Trabajo general", "Tarea inicial del proyecto", project.totalMinutes))
-                    }
-                    dao.insertTask(ProjectTaskEntity("demo-task-project-1-1", "project-1", "Diseño de interfaz", "Diseñar pantallas y componentes de Atlas", 600))
-                    dao.insertTask(ProjectTaskEntity("demo-task-project-1-2", "project-1", "Desarrollo de funcionalidades", "Implementar módulos de Atlas", 1200))
-                    dao.insertTask(ProjectTaskEntity("demo-task-project-1-3", "project-1", "Pruebas y documentación", "Validar funcionalidades y documentar", 600))
-                    dao.insertTask(ProjectTaskEntity("demo-task-project-2-1", "project-2", "Diseño móvil", "Diseñar la experiencia de App Boreal", 900))
-                    dao.insertTask(ProjectTaskEntity("demo-task-project-2-2", "project-2", "Desarrollo Android", "Implementar pantallas y lógica móvil", 1800))
-                    dao.insertTask(ProjectTaskEntity("demo-task-project-2-3", "project-2", "Pruebas de aplicación", "Validación y correcciones", 900))
-                    dao.insertTask(ProjectTaskEntity("demo-task-project-3-1", "project-3", "Diseño del portal", "Diseñar vistas de Portal Nova", 600))
-                    dao.insertTask(ProjectTaskEntity("demo-task-project-3-2", "project-3", "Desarrollo web", "Implementar funcionalidades del portal", 1800))
-                    dao.insertTask(ProjectTaskEntity("demo-task-project-3-3", "project-3", "Integración y pruebas", "Integraciones y validación", 600))
-                    dao.insertTask(ProjectTaskEntity("demo-task-project-4-1", "project-4", "Modelado CRM", "Definir entidades y procesos del CRM", 1200))
-                    dao.insertTask(ProjectTaskEntity("demo-task-project-4-2", "project-4", "Implementación CRM", "Construir módulos y flujos", 2400))
-                    dao.insertTask(ProjectTaskEntity("demo-task-project-4-3", "project-4", "Pruebas y entrega", "Verificar y documentar la solución", 1800))
-                }
-                dao.markSeeded(SeedStateEntity())
-            }
-        }
-    }
+    suspend fun seedIfNeeded() = seedTestData()
+
+    suspend fun setAccount(user: User) = dao.upsertUser(user.toEntity())
 
     companion object {
-        const val DEFAULT_USER_ID = "user-1"
-
         fun getInstance(context: Context): DeepSourceRepository =
             DeepSourceRepository(DeepSourceDatabase.getInstance(context))
     }

@@ -1,5 +1,10 @@
 package cl.duoc.deepsource.ui.screen
 
+import cl.duoc.deepsource.ui.component.CatalogFeedback
+import cl.duoc.deepsource.ui.component.SkeletonKind
+import cl.duoc.deepsource.ui.component.SkeletonRows
+import cl.duoc.deepsource.ui.viewmodel.CatalogPhase
+
 import cl.duoc.deepsource.ui.theme.DeepSourceColor_08FFFFFF
 import cl.duoc.deepsource.ui.theme.DeepSourceColor_12FFFFFF
 import cl.duoc.deepsource.ui.theme.DeepSourceColor_2442C7B8
@@ -94,6 +99,7 @@ import cl.duoc.deepsource.notification.NotificationPermissionStore
 import cl.duoc.deepsource.ui.component.DeepSourceBottomNavigation
 import cl.duoc.deepsource.ui.component.DeepSourceTab
 import cl.duoc.deepsource.ui.viewmodel.WorkspaceViewModel
+import cl.duoc.deepsource.ui.viewmodel.AdminManagementViewModel
 import cl.duoc.deepsource.ui.components.DeepSourceAnimatedBackground
 import kotlinx.coroutines.launch
 
@@ -115,25 +121,37 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 }
 
 @Composable
-fun ProfileScreen(viewModel: WorkspaceViewModel, onProjects: () -> Unit, onRegisterTime: () -> Unit, onLogout: () -> Unit) {
+internal fun ProfileScreen(
+    viewModel: WorkspaceViewModel,
+    onProjects: () -> Unit,
+    onRegisterTime: () -> Unit,
+    onLogout: () -> Unit,
+    administration: AdminManagementViewModel? = null
+) {
     var showLogoutConfirmation by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val activity = context.findActivity()
-    val permissionStore = remember(context) { NotificationPermissionStore(context) }
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val owner = state.currentUserId.takeIf(String::isNotBlank)
+    val permissionStore = remember(context, owner) { NotificationPermissionStore(context, owner) }
     var notificationsEnabled by remember(permissionStore) { mutableStateOf(permissionStore.notificationsEnabled()) }
     var androidNotificationsEnabled by remember(context) { mutableStateOf(AndroidTimeEntryNotifier.canPostNotifications(context)) }
-    var canRequestPermission by remember(context) { mutableStateOf(activity?.let(permissionStore::canRequestPermission) == true) }
-    var pendingEnableFromSettings by rememberSaveable { mutableStateOf(false) }
+    var canRequestPermission by remember(permissionStore) { mutableStateOf(activity?.let(permissionStore::canRequestPermission) == true) }
+    var pendingEnableFromSettings by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingPermissionOwner by rememberSaveable { mutableStateOf<String?>(null) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         androidNotificationsEnabled = AndroidTimeEntryNotifier.canPostNotifications(context)
-        notificationsEnabled = permissionStore.setNotificationsEnabled(granted && androidNotificationsEnabled)
+        if (owner != null && pendingPermissionOwner == owner) {
+            notificationsEnabled = permissionStore.setNotificationsEnabled(granted && androidNotificationsEnabled)
+        }
+        pendingPermissionOwner = null
         canRequestPermission = activity?.let(permissionStore::canRequestPermission) == true
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         androidNotificationsEnabled = AndroidTimeEntryNotifier.canPostNotifications(context)
         canRequestPermission = activity?.let(permissionStore::canRequestPermission) == true
-        notificationsEnabled = if (pendingEnableFromSettings) {
-            pendingEnableFromSettings = false
+        notificationsEnabled = if (owner != null && pendingEnableFromSettings == owner) {
+            pendingEnableFromSettings = null
             permissionStore.setNotificationsEnabled(androidNotificationsEnabled)
         } else if (!androidNotificationsEnabled && permissionStore.notificationsEnabled()) {
             permissionStore.setNotificationsEnabled(false)
@@ -142,7 +160,8 @@ fun ProfileScreen(viewModel: WorkspaceViewModel, onProjects: () -> Unit, onRegis
         }
     }
     val onNotificationsCheckedChange: (Boolean) -> Unit = { checked ->
-        if (!checked) {
+        if (owner == null) Unit
+        else if (!checked) {
             notificationsEnabled = permissionStore.setNotificationsEnabled(false)
         } else {
             androidNotificationsEnabled = AndroidTimeEntryNotifier.canPostNotifications(context)
@@ -152,12 +171,13 @@ fun ProfileScreen(viewModel: WorkspaceViewModel, onProjects: () -> Unit, onRegis
                 }
                 activity != null && permissionStore.canRequestPermission(activity) -> {
                     notificationsEnabled = permissionStore.setNotificationsEnabled(false)
+                    pendingPermissionOwner = owner
                     permissionStore.markRequested()
                     notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
                 else -> {
                     notificationsEnabled = permissionStore.setNotificationsEnabled(false)
-                    pendingEnableFromSettings = true
+                    pendingEnableFromSettings = owner
                     val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                             .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
@@ -169,8 +189,8 @@ fun ProfileScreen(viewModel: WorkspaceViewModel, onProjects: () -> Unit, onRegis
             }
         }
     }
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val completed = state.profileProjects
+    val projectsPhase = state.catalogPhase(completed.isNotEmpty())
     val currentUser = state.currentUser
     val profileScroll = rememberScrollState()
     val scope = rememberCoroutineScope()
@@ -204,30 +224,33 @@ fun ProfileScreen(viewModel: WorkspaceViewModel, onProjects: () -> Unit, onRegis
                         onNotificationsCheckedChange = onNotificationsCheckedChange,
                         onEdit = openEditor,
                         onPrivacy = { privacy = true },
+                        onAdministration = administration?.takeIf { it.canAccess() }?.let { it::open },
                         onCompleted = { scope.launch { profileScroll.animateScrollTo(profileScroll.maxValue) } }
                     )
                     LogoutOption(onClick = { showLogoutConfirmation = true })
-                    if (state.isLoading) Text("Cargando perfil...", color = ProfileMuted, fontSize = 12.sp)
-                    state.error?.let { Text(it, color = DeepSourceColor_FFE43939, fontSize = 12.sp) }
                     Text("Proyectos finalizados", color = ProfileText, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 2.dp))
+                    CatalogFeedback(projectsPhase, state.catalogRequest, error = state.error, retry = viewModel::refreshCatalog)
+                    if (projectsPhase == CatalogPhase.INITIAL) SkeletonRows(SkeletonKind.PROJECT, count = 1)
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { completed.forEach { CompletedProjectCard(it) } }
                 }
             }
         }
     }
+    administration?.let { AdminManagementDialog(it) }
     if (editing && currentUser != null) {
         AlertDialog(
             onDismissRequest = { if (!savingProfile) editing = false },
             title = { Text("Editar perfil") },
             text = {
                 Column {
-                    OutlinedTextField(profileName, { profileName = it.take(100); profileError = null },
-                        label = { Text("Nombre") }, singleLine = true, enabled = !savingProfile)
-                    profileError?.let { Text(it, color = DeepSourceColor_FFE43939, fontSize = 12.sp) }
+                    OutlinedTextField(profileName, { profileName = it; profileError = null },
+                        label = { Text("Nombre") }, singleLine = true, enabled = !savingProfile,
+                        isError = profileError != null,
+                        supportingText = profileError?.let { { Text("⚠  $it") } })
                 }
             },
             confirmButton = {
-                TextButton(enabled = profileName.isNotBlank() && !savingProfile, onClick = {
+                TextButton(enabled = !savingProfile, onClick = {
                     savingProfile = true
                     viewModel.saveProfileName(profileName) { error ->
                         savingProfile = false
@@ -243,7 +266,7 @@ fun ProfileScreen(viewModel: WorkspaceViewModel, onProjects: () -> Unit, onRegis
         AlertDialog(
             onDismissRequest = { privacy = false },
             title = { Text("Privacidad") },
-            text = { Text("Tu cuenta y las horas registradas se guardan en este dispositivo. Los servicios guardan el catálogo de proyectos y tareas.") },
+            text = { Text("Tu identidad se administra con Firebase Authentication. Las horas quedan separadas por cuenta. Los registros nuevos se sincronizan con los servicios cuando hay conexión.") },
             confirmButton = { TextButton(onClick = { privacy = false }) { Text("Cerrar") } }
         )
     }
@@ -333,13 +356,12 @@ private fun ProfileIdentity(user: User?, onEdit: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(54.dp).background(DeepSourceColor_2442C7B8, CircleShape).border(1.dp, DeepSourceColor_6642C7B8, CircleShape), contentAlignment = Alignment.Center) {
-            val initials = user?.name?.split(" ")?.filter { it.isNotBlank() }?.take(2)
-                ?.joinToString("") { it.first().uppercase() }.orEmpty()
-            Text(initials, color = ProfileTeal, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Text(profileInitials(user?.name), color = ProfileTeal, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(user?.name.orEmpty(), color = ProfileText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             Text(user?.email.orEmpty(), color = ProfileMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            user?.let { Text(it.role.label, color = ProfileTeal, fontSize = 10.sp, maxLines = 1) }
         }
         Button(
             onClick = onEdit,
@@ -361,11 +383,17 @@ private fun ProfileOptions(
     onNotificationsCheckedChange: (Boolean) -> Unit,
     onEdit: () -> Unit,
     onPrivacy: () -> Unit,
+    onAdministration: (() -> Unit)?,
     onCompleted: () -> Unit
 ) {
     val shape = RoundedCornerShape(20.dp)
     Column(Modifier.fillMaxWidth().clip(shape).background(DeepSourceColor_90142035).border(1.dp, ProfileBorder, shape)) {
-        ProfileOption("Editar perfil", "Modifica tu nombre en este dispositivo", OptionIcon.User, OptionEnd.Chevron, onClick = onEdit)
+        ProfileOption("Editar perfil", "Modifica el nombre de tu cuenta", OptionIcon.User, OptionEnd.Chevron, onClick = onEdit)
+        if (onAdministration != null) {
+            OptionDivider()
+            ProfileOption("Administrar usuarios", "Gestiona roles y asignaciones a proyectos", OptionIcon.User,
+                OptionEnd.Chevron, onClick = onAdministration)
+        }
         OptionDivider()
         ProfileOption("Privacidad", "Consulta dónde se guardan tus datos", OptionIcon.Lock, OptionEnd.Chevron, onClick = onPrivacy)
         OptionDivider()

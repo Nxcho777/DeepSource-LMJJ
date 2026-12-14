@@ -10,8 +10,10 @@ import cl.duoc.deepsource.MainActivity
 import cl.duoc.deepsource.ui.component.ProjectIcons
 import cl.duoc.deepsource.R
 import cl.duoc.deepsource.data.repository.DeepSourceRepository
+import cl.duoc.deepsource.data.local.DeepSourceDatabase
 import cl.duoc.deepsource.domain.model.Project
 import cl.duoc.deepsource.domain.model.ProjectStatus
+import cl.duoc.deepsource.domain.model.User
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -22,12 +24,17 @@ class DeepSourceWidgetService : RemoteViewsService() {
     override fun onGetViewFactory(
         intent: Intent
     ): RemoteViewsFactory {
-        return ProjectListFactory(applicationContext)
+        return ProjectListFactory(applicationContext, intent.getStringExtra("widget_account"))
     }
 }
 
-private class ProjectListFactory(
-    private val context: Context
+internal class ProjectListFactory(
+    private val context: Context,
+    private val uid: String?,
+    private val accountFor: (Context) -> User? = ::widgetAccount,
+    private val projectsFor: suspend (User) -> List<Project> = { account ->
+        DeepSourceRepository(DeepSourceDatabase.forAccount(context, account.id), account).getProjects()
+    }
 ) : RemoteViewsService.RemoteViewsFactory {
 
     private var projects: List<Project> = emptyList()
@@ -37,12 +44,15 @@ private class ProjectListFactory(
     }
 
     override fun onDataSetChanged() {
+        val account = accountFor(context)?.takeIf { it.id == uid }
+        if (account == null) {
+            projects = emptyList()
+            return
+        }
         try {
             projects = runBlocking {
                 withContext(Dispatchers.IO) {
-                    DeepSourceRepository
-                        .getInstance(context)
-                        .getProjects()
+                    projectsFor(account)
                         .filterNot { it.isCompleted || it.archived }
                 }
             }
@@ -60,9 +70,10 @@ private class ProjectListFactory(
         projects = emptyList()
     }
 
-    override fun getCount(): Int = projects.size
+    override fun getCount(): Int = if (uid != null && accountFor(context)?.id == uid) projects.size else 0
 
     override fun getViewAt(position: Int): RemoteViews? {
+        if (uid == null || accountFor(context)?.id != uid) return null
         val project = projects.getOrNull(position)
             ?: return null
 

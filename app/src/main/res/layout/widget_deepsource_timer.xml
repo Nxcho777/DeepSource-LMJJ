@@ -80,7 +80,7 @@
                 android:text="‹  Proyectos"
                 android:textSize="12sp"
                 android:textColor="@color/deepsource_color_a8b5cc" />
-            <!-- Grupo centrado: proyecto, panel del reloj y estado. -->
+            <!-- El proyecto y el reloj comparten el espacio restante. -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
@@ -90,21 +90,41 @@
                 android:paddingTop="0dp"
                 android:paddingBottom="0dp">
                 <LinearLayout
+                    android:id="@+id/widget_selected_project"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:gravity="center"
                     android:orientation="horizontal"
-                    android:paddingBottom="3dp">
+                    android:paddingBottom="1dp">
                     <ImageView
                         android:id="@+id/widget_selected_icon"
+                        android:layout_width="28dp"
+                        android:layout_height="28dp"
+                        android:layout_marginRight="9dp"
+                        android:src="@drawable/ic_icono_1"
+                        android:scaleType="fitCenter"
+                        android:contentDescription="Icono del proyecto" />
+                    <ImageView
+                        android:id="@+id/widget_selected_icon_spacious"
                         android:layout_width="32dp"
                         android:layout_height="32dp"
                         android:layout_marginRight="9dp"
                         android:src="@drawable/ic_icono_1"
                         android:scaleType="fitCenter"
-                        android:contentDescription="Icono del proyecto" />
+                        android:contentDescription="Icono del proyecto"
+                        android:visibility="gone" />
                     <TextView
                         android:id="@+id/widget_selected_name"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:maxLines="1"
+                        android:ellipsize="end"
+                        android:gravity="center_vertical"
+                        android:textStyle="bold"
+                        android:textColor="@color/deepsource_color_f4faff"
+                        android:textSize="20sp" />
+                    <TextView
+                        android:id="@+id/widget_selected_name_spacious"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:maxLines="2"
@@ -112,48 +132,46 @@
                         android:gravity="center_vertical"
                         android:textStyle="bold"
                         android:textColor="@color/deepsource_color_f4faff"
-                        android:textSize="20sp" />
+                        android:textSize="20sp"
+                        android:visibility="gone" />
                 </LinearLayout>
                 <LinearLayout
+                    android:id="@+id/widget_clock_panel"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
                     android:gravity="center"
                     android:paddingLeft="9dp"
-                    android:paddingRight="9dp"
-                    android:paddingTop="4dp"
-                    android:paddingBottom="4dp"
-                    >
+                    android:paddingRight="9dp">
                     <Chronometer
                         android:id="@+id/widget_timer"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:gravity="center"
+                        android:includeFontPadding="false"
                         android:textSize="28sp"
                         android:textStyle="bold"
                         android:textColor="@color/deepsource_color_ffffff" />
-                    <TextView
-                        android:id="@+id/widget_timer_status"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="3dp"
-                        android:paddingLeft="12dp"
-                        android:paddingRight="12dp"
-                        android:paddingTop="2dp"
-                        android:paddingBottom="2dp"
-                        android:gravity="center"
-                        android:textSize="12sp"
-                        android:textColor="@color/deepsource_color_b8d4dd"
-                         />
                 </LinearLayout>
             </LinearLayout>
+            <TextView
+                android:id="@+id/widget_timer_status"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="16dp"
+                android:includeFontPadding="false"
+                android:gravity="center"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textSize="12sp"
+                android:textColor="@color/deepsource_color_b8d4dd" />
             <TextView
                 android:id="@+id/widget_task_select"
                 android:layout_width="match_parent"
                 android:layout_height="24dp"
                 android:gravity="center"
                 android:text="Tarea: seleccionar  ›"
-                android:singleLine="true"
+                android:maxLines="1"
                 android:ellipsize="end"
                 android:textSize="11sp"
                 android:textColor="@color/deepsource_color_b8d4dd"

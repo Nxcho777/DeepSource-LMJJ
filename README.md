@@ -1,176 +1,115 @@
-# DeepSource · Evaluación Parcial 4 (DSY1105)
+# DeepSource
 
-DeepSource permite organizar proyectos y tareas y registrar las horas que el equipo dedica a cada actividad. La app conserva el detalle, las estadísticas, el temporizador del widget y las notificaciones de confirmación.
+DeepSource organiza proyectos y tareas y registra horas mediante la aplicación Android o su widget. La app usa Kotlin, Jetpack Compose y Room. Dos servicios Spring Boot aplican las reglas del catálogo, el historial y el avance sobre Cloud Firestore. Firebase Authentication gestiona la identidad y Spring Security controla las operaciones del API.
 
-## Inicio rápido (Windows / Android Studio)
+La versión 1.2.0 usa el paquete `cl.duoc.deepsource` y `versionCode 3`. Desde el detalle de un proyecto se consultan y, con permisos, se gestionan sus tareas. Al crear un proyecto se pueden definir tareas iniciales o conservar la tarea «Trabajo general». El catálogo separa activos, completados y archivados. Los estados de carga mantienen visible la caché del usuario mientras se actualiza y muestran un esqueleto animado durante la carga inicial sin datos.
 
-Para ejecutar el proyecto desde Android Studio, utilizar la variante **debug** en el emulador. No necesita el proxy HTTPS del APK firmado, Docker ni una base de datos externa.
+## Entorno local
 
-### 1. Abrir el proyecto y verificar Java
+Usa JDK 17 para Gradle y Android Studio, Android SDK 35, un emulador Android y Node.js 24. Firebase CLI 15.39.0 ejecuta Firestore Emulator con JDK 21. El proyecto incluye Gradle Wrapper.
 
-Abrir PowerShell. Si el proyecto ya está descargado, entrar a su carpeta:
-
-```powershell
-cd E:\DeepSource-LMJJ-ev4 # Ajustar según la ubicación del proyecto
-java -version
-Test-Path .\backend\projects\build.gradle.kts
-Test-Path .\backend\tasks\build.gradle.kts
-```
-
-Java debe indicar la versión 17 y ambos `Test-Path` deben devolver `True`. Si aún no se tiene el proyecto, descargar la rama [ev4](https://github.com/Nxcho777/DeepSource-LMJJ/tree/ev4) como ZIP, extraerla y ajustar la ruta anterior, o clonar en una carpeta que no exista:
+Desde la raíz, abre una terminal dedicada a Firebase Emulator Suite. Sustituye la ruta de ejemplo por la de tu JDK 21. Usa otras terminales con JDK 17 para los builds Spring y Android.
 
 ```powershell
-git clone --branch ev4 https://github.com/Nxcho777/DeepSource-LMJJ.git
-```
-
-Requisitos: JDK 17, Android SDK 35, Android Studio, emulador o dispositivo API 24 o superior e Internet para dependencias y feriados. Gradle 8.9, AGP 8.7.3 y Kotlin 2.0.21 ya están configurados; no es necesario actualizarlos.
-
-Si PowerShell utiliza otro Java, se puede seleccionar el JDK instalado así (ajustar la ruta según el equipo):
-
-```powershell
-$env:JAVA_HOME = 'C:\Program Files\Eclipse Adoptium\jdk-17.0.20.101-hotspot'
+$env:JAVA_HOME = 'C:\ruta\jdk-21'
 $env:Path = "$env:JAVA_HOME\bin;$env:Path"
-java -version
+npx.cmd --yes --package firebase-tools@15.39.0 firebase emulators:start --only auth,firestore --project demo-deepsource
 ```
 
-### 2. Comprobar los puertos
+En otras dos terminales, define las variables y ejecuta un servicio en cada una.
 
 ```powershell
-Get-NetTCPConnection -LocalPort 8081,8082 -State Listen -ErrorAction SilentlyContinue | Select-Object LocalPort,OwningProcess
+$env:FIREBASE_PROJECT_ID = 'demo-deepsource'
+$env:FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099'
+$env:FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080'
+.\gradlew.bat -p backend/projects bootRun
+# En la otra terminal, repetir las variables y ejecutar:
+# .\gradlew.bat -p backend/tasks bootRun
 ```
 
-Si no aparecen procesos, continuar. Si ya hay servicios de esta misma copia funcionando, no iniciarlos de nuevo. Si son de otra versión, cerrar sus terminales con Ctrl+C o identificar primero los PID y detener únicamente los procesos correspondientes. No borrar bases de datos.
-
-### 3. Iniciar los dos microservicios
-
-Desde la raíz, ejecutar este bloque para abrir dos terminales independientes:
+Abre `app` en la variante `debug` desde Android Studio. El emulador Android alcanza al host por `10.0.2.2`. La app usa Auth en el puerto 9099, proyectos en 8081 y tareas en 8082. Los servicios y la consola de Auth escuchan en loopback. En un dispositivo USB, utiliza `adb reverse` para los tres puertos y compila con las propiedades siguientes.
 
 ```powershell
-Start-Process powershell.exe -WorkingDirectory (Get-Location).Path -ArgumentList '-NoExit','-Command','.\gradlew.bat -p backend/projects bootRun'
-Start-Process powershell.exe -WorkingDirectory (Get-Location).Path -ArgumentList '-NoExit','-Command','.\gradlew.bat -p backend/tasks bootRun'
+adb reverse tcp:9099 tcp:9099
+adb reverse tcp:8081 tcp:8081
+adb reverse tcp:8082 tcp:8082
+.\gradlew.bat :app:assembleDebug '-PDS_AUTH_EMULATOR_HOST=127.0.0.1' '-PDS_DEBUG_PROJECTS_URL=http://127.0.0.1:8081/' '-PDS_DEBUG_TASKS_URL=http://127.0.0.1:8082/'
 ```
 
-Alternativamente, abrir dos terminales en la raíz y ejecutar `.\gradlew.bat -p backend/projects bootRun` en una y `.\gradlew.bat -p backend/tasks bootRun` en la otra.
+Registra una cuenta en la app. Las acciones de correo generadas por Auth Emulator aparecen en la terminal del emulador. Abre el enlace de verificación o recuperación en el navegador y vuelve a la app. La consola local está en `http://127.0.0.1:4000/auth`.
 
-Esperar los mensajes `Started ProjectApplication` y `Started TaskApplication`. Mantener ambas ventanas abiertas mientras se utiliza la aplicación. H2 crea sus archivos de datos automáticamente.
+## Acceso y persistencia
 
-### 4. Verificar el backend
+Los endpoints REST requieren el ID token de Firebase en `Authorization: Bearer …`. Ambos servicios comprueban identidad, correo verificado, estado de la cuenta y rol vigente. Los administradores gestionan catálogo, asignaciones y roles. Los jefes gestionan tareas y pueden cerrar proyectos asignados. Los colaboradores consultan proyectos asignados y registran sus propias horas. Los supervisores consultan el historial y avance de sus proyectos asignados. Los colaboradores ven sus propios registros y el total del proyecto. Administradores, jefes y supervisores autorizados reciben el detalle de equipo.
 
-En una tercera terminal:
+### Firestore y sincronización
 
-```powershell
-curl.exe -i http://127.0.0.1:8081/api/v1/projects
-curl.exe -i http://127.0.0.1:8082/api/v1/tasks
-```
+- `projects` gestiona proyectos, perfiles, asignaciones e historial. `tasks` aplica el CRUD y las reglas de tareas. La relación proyecto–tarea se comprueba mediante transacciones de Firestore con la identidad del servicio. Los microservicios no requieren una ruta HTTP entre ellos.
+- Firestore guarda perfiles, asignaciones, proyectos, tareas y las horas en `projects/{id}/entries/{entryId}`. La escritura idempotente y el incremento de minutos confirmados ocurren en la misma transacción. La baja lógica conserva los registros y el cierre comprueba el avance confirmado.
+- Room usa una base privada por UID. El widget usa la misma cuenta y la misma cola local. Un registro nuevo queda `PENDING` con UUID estable. WorkManager reintenta al recuperar red y el refresco del catálogo concilia con Firestore. El registro pasa a `SYNCED` cuando aparece en el historial remoto. Una denegación definitiva lo marca `REJECTED`. Si el permiso al proyecto se retira, se purgan sus datos locales en la siguiente lectura autorizada. La app no puede observar una revocación mientras está desconectada.
+- El historial de otros participantes y sus nombres se mantienen en memoria durante la sesión autorizada. Las horas preexistentes quedan como `LOCAL_ONLY`. Los datos históricos requieren asociación explícita de propietario antes de cualquier importación.
+- `firestore.rules` deniega acceso directo al negocio y `firestore.indexes.json` define la consulta de historial por UID y fecha. Aplica ambos archivos al aprovisionar un proyecto real. Los SDK de servidor usan IAM, con identidades separadas y permisos de datos mínimos. `tasks` necesita lectura de usuarios de Firebase Auth y lectura, creación y actualización de documentos. `projects` requiere además actualizar roles de Auth y eliminar documentos de asignación. Firestore IAM se aplica al ámbito del recurso y la autorización por proyecto se aplica en los servicios.
 
-Ambas respuestas deben indicar HTTP 200. Una lista `[]` es válida en una base nueva; la aplicación adopta el catálogo local al conectarse por primera vez.
+| Operación | Método y ruta |
+|---|---|
+| Identidad y perfil | `GET /api/v1/accounts/me` y `PUT /api/v1/accounts/me/profile` con `{"name":"Nombre"}` |
+| Administración de usuarios | `GET /api/v1/accounts?q=<consulta>&cursor=<cursor>` y `GET /api/v1/accounts/{uid}/assignments`. El directorio devuelve hasta 100 cuentas por página y solo está disponible para `ADMIN`. |
+| Horas, historial y avance | `PUT /api/v1/projects/{id}/entries/{entryId}` con `taskId`, `minutes`, `date` y `note`. `GET /api/v1/projects/{id}/worklog` entrega un resumen coherente con el historial autorizado. |
+| Cambio de rol | `PUT /api/v1/accounts/{uid}/role` con `{"role":"PROJECT_MANAGER"}` |
+| Asignación de proyecto | `PUT /api/v1/projects/{id}/assignments/{uid}` con `{"assigned":true}`. Usa `false` para retirarla. |
+| Proyectos | `GET /api/v1/projects`, `GET /api/v1/projects/{id}`, `POST /api/v1/projects`, `PUT /api/v1/projects/{id}`, `DELETE /api/v1/projects/{id}` |
+| Alta con tareas iniciales | `POST /api/v1/projects/with-initial-tasks` crea el proyecto y sus tareas en una transacción e identifica reintentos |
+| Tareas | `GET /api/v1/tasks`, `GET` y `POST /api/v1/projects/{id}/tasks`, `GET`, `PUT` y `DELETE /api/v1/projects/{id}/tasks/{taskId}` |
+| Instalación de notificaciones | `PUT /api/v1/accounts/me/push-installation` y `POST /api/v1/accounts/me/push-installation/remove` vinculan o retiran la instalación de la cuenta autenticada |
+| Feriados de Chile | Retrofit consulta `GET https://nagerholidays.com/api/v4/Holidays/CL/{year}`. El calendario sigue disponible si la consulta falla. |
 
-### 5. Ejecutar Android
+Los roles de API son `ADMIN`, `PROJECT_MANAGER`, `COLLABORATOR` y `SUPERVISOR`. El registro comienza como colaborador sin proyectos asignados. El primer administrador de un entorno real se aprovisiona desde un entorno de confianza con Firebase Admin SDK y ADC. Para pruebas aisladas, el script de integración genera las cuentas necesarias en Auth Emulator.
 
-1. En Android Studio, seleccionar **File > Open** y abrir `E:\DeepSource-LMJJ-ev4` (o la raíz extraída).
-2. En **Settings > Build, Execution, Deployment > Build Tools > Gradle**, elegir JDK 17 (JAVA_HOME o Temurin 17) y Distribution: Wrapper.
-3. Sincronizar Gradle. Android Studio genera `local.properties` con el SDK instalado.
-4. Seleccionar la variante `debug`, el módulo `app` y un emulador encendido.
-5. Presionar **Run**. Las URL predeterminadas son `http://10.0.2.2:8081/` y `http://10.0.2.2:8082/`.
-6. Iniciar sesión y pulsar **Actualizar catálogo**.
-
-### 6. Cuentas de demostración
-
-| Rol | Correo | Contraseña demo |
-|---|---|---|
-| Usuario | `marina.soto@deepsource.cl` | `deepsource` |
-| Administrador | `admin@deepsource.cl` | `deepsource-admin` |
-
-Son cuentas locales de demostración, no credenciales de producción. La cuenta de administrador permite gestionar el catálogo.
-
-### Solución de problemas
-
-- **Parpadeo o pantalla negra del emulador:** detener el dispositivo virtual y, en Device Manager > Edit > Additional settings, configurar Graphics acceleration: Software y Default boot: Cold. Reiniciar el emulador.
-
-- **Incompatible Gradle JVM version:** seleccionar Java 17 en Gradle JDK; no actualizar Gradle.
-- **Sin conexión al catálogo:** verificar ambos HTTP 200, pulsar Actualizar catálogo y comprobar las URL desde Chrome del emulador (`http://10.0.2.2:8081/api/v1/projects` y `http://10.0.2.2:8082/api/v1/tasks`). Si se cambió de backend, utilizar un emulador limpio. Borrar almacenamiento solo en una instalación de demostración sin datos importantes: elimina horas, sesión y Room local.
-- **Application Installation Failed (different signature):** debug y release tienen firmas distintas. Usar un emulador separado o desinstalar la versión anterior únicamente si sus datos son prescindibles.
-- **Puerto ocupado:** no iniciar una segunda instancia; identificar el proceso antes de detenerlo.
-- **Feriados:** requieren conexión a Internet; un fallo externo no impide registrar horas.
-
-Para finalizar, detener los servicios con Ctrl+C en sus respectivas terminales. Los archivos H2 permanecen guardados.
-
-## Configuración técnica de ejecución
-
-Ambos usan Spring Boot, Spring Data JPA y H2 en modo archivo. Escuchan en loopback, en los puertos 8081 y 8082. Cada proceso abre su propio archivo H2. `DATA_DIR` permite indicar la carpeta de datos, `PORT` el puerto del proceso y `BIND_ADDRESS` la interfaz. El servicio de tareas consulta proyectos mediante `PROJECTS_URL` (por defecto, `http://127.0.0.1:8081`). El entorno de ejecución está previsto para uso local o en una red restringida. Las credenciales de H2, si se configuran, entran mediante `DB_USER` y `DB_PASSWORD`.
-
-### Variantes y dispositivos
-
-- **Emulador:** la variante debug usa `10.0.2.2:8081` y `10.0.2.2:8082`.
-- **Dispositivo USB:** ejecutar `adb reverse tcp:8081 tcp:8081` y `adb reverse tcp:8082 tcp:8082`. Compilar con `-PDS_DEBUG_PROJECTS_URL=http://127.0.0.1:8081 -PDS_DEBUG_TASKS_URL=http://127.0.0.1:8082`.
-- **Release:** configurar `DS_RELEASE_PROJECTS_URL` y `DS_RELEASE_TASKS_URL` con direcciones HTTPS accesibles desde el dispositivo de destino. Se aceptan propiedades Gradle o variables de entorno.
-- En debug, la excepción de tráfico HTTP está limitada a loopback y al anfitrión del emulador. Release usa HTTPS.
-- El acceso utiliza cuentas locales de demostración. La cuenta de administrador permite realizar operaciones CRUD. Los roles se aplican localmente; los servicios carecen de autenticación remota.
-- El perfil permite editar el nombre local y consultar dónde se guardan los datos. Google y la ayuda de contraseña muestran las instrucciones de acceso.
-
-## Uso y contratos REST
-
-Mantén pulsada una tarjeta de proyecto para abrir estadísticas y acceder a **Editar proyecto** y **Eliminar proyecto** como administrador. En **Registrar tiempo → Seleccionar tarea** están las acciones de crear, editar y eliminar tareas. **Actualizar catálogo** descarga el estado remoto.
-
-| Operación | Proyectos (8081) | Tareas (8082) |
-|---|---|---|
-| Lista | `GET /api/v1/projects` | `GET /api/v1/projects/{projectId}/tasks` |
-| Detalle | `GET /api/v1/projects/{id}` | `GET /api/v1/projects/{projectId}/tasks/{id}` |
-| Crear | `POST /api/v1/projects` | `POST /api/v1/projects/{projectId}/tasks` |
-| Editar | `PUT /api/v1/projects/{id}` | `PUT /api/v1/projects/{projectId}/tasks/{id}` |
-| Eliminar | `DELETE /api/v1/projects/{id}` | `DELETE /api/v1/projects/{projectId}/tasks/{id}` |
-
-Android también usa `GET /api/v1/tasks?includeArchived=true` para leer el catálogo completo de tareas. Los CRUD reciben DTO JSON. Proyecto: `id, name, description, client, totalMinutes, iconIndex, isCompleted`. Tarea: `id, projectId, name, description, estimatedMinutes`. Las respuestas incluyen `archived`. Una creación devuelve 201, una eliminación 204, campos inválidos 400, referencias inexistentes 404 y conflicto de ID o edición de una baja 409. Si el servicio de proyectos está caído, las operaciones de tareas que necesitan validarlo devuelven 503.
-
-La lectura del calendario usa Retrofit y OkHttp para consultar [Nager.Date v4](https://github.com/nager/Nager.Date/blob/main/doc/examples/rest-api.md), ruta `GET /api/v4/Holidays/CL/{year}`. Se muestra un aviso de feriado público nacional en el selector. El aviso es informativo y una caída de la API no bloquea el registro.
-
-## Datos y comportamiento sin conexión
-
-- H2 guarda el catálogo de proyectos y tareas. Room guarda usuarios, horas, progreso local y una copia del catálogo que usa la app y el widget.
-- La migración Room 8→9 agrega marcas de baja. El historial conserva IDs y minutos. Al primer contacto se adoptan los catálogos locales, incluido el material de demostración de la instalación inicial, por ID. Un alta repetida lee el elemento remoto existente y conserva sus cambios. La app registra la adopción después de confirmar ambos catálogos.
-- Las ediciones del catálogo se confirman primero en el servidor. Con los servicios caídos se puede consultar el catálogo local y registrar horas en los elementos disponibles. Las operaciones de catálogo se pueden volver a intentar cuando vuelve la conexión. No se transfieren horas ni se agregan estadísticas entre dispositivos.
-- Eliminar archiva el catálogo y excluye el elemento de nuevas selecciones. Un cronómetro que ya estaba asociado a un elemento conserva sus referencias. El historial de un proyecto eliminado se puede consultar desde la lista de completados.
-- La aplicación Android utiliza un par de servicios y archivos H2 estables. Para cambiar de un entorno de prueba a otro, usar un dispositivo de prueba distinto o un perfil de app limpio. No borrar los datos de una instalación con horas reales.
+En Android, `ADMIN` accede a **Perfil → Administrar usuarios**. El directorio permite buscar por nombre, correo o UID. Cada cambio de rol, asignación o baja de asignación requiere confirmación. El servidor valida el rol vigente para cada llamada y bloquea la modificación del rol propio.
 
 ## Pruebas
 
 ```powershell
 .\gradlew.bat -p backend/projects test bootJar
 .\gradlew.bat -p backend/tasks test bootJar
-.\scripts\Test-BackendPersistence.ps1
-.\gradlew.bat :app:ev4UnitCoverage :app:assembleDebug
+.\gradlew.bat :app:ev4UnitCoverage :app:assembleDebug :app:assembleDebugAndroidTest
 .\scripts\Measure-AndroidCoverage.ps1
-.\gradlew.bat :app:connectedDebugAndroidTest
 ```
 
-Gradle genera el informe JaCoCo HTML/XML bajo `app/build/reports/coverage/test/debug`. El script muestra el total global y la lógica de arranque, navegación, modelos, datos, ViewModels, notificaciones, animación y widget, con un subtotal que distingue los dos archivos generados por Room. El informe completo conserva esos archivos y las pantallas Compose. La cobertura JVM se reporta separada de las pruebas instrumentadas y backend. Para comprobar ambos servicios desde Android, con los servicios activos y los dos APK de debug instalados, ejecutar:
+El XML de JaCoCo se genera en `app/build/reports/coverage/test/debug/report.xml`. El resumen incluye línea global y fuentes de lógica escrita. Los repositorios y pantallas tienen pruebas separadas.
+
+La regresión de referencia para 1.2.0 pasó 71 pruebas JVM de Android, 32 instrumentadas, 7 de Projects y 4 de Tasks, además de dos recorridos HTTP contra Emulator Suite. La cobertura de fuentes de lógica escritas en el proyecto fue **85,38 % (2096/2455 líneas)**. La comprobación en un dispositivo físico pertenece al procedimiento de aceptación de release.
+
+Las suites Spring esperan Auth y Firestore Emulator activos y las variables del apartado de entorno local. Sus datos se escriben en espacios de prueba independientes. Después de compilar los dos JAR, ejecuta `.\scripts\Test-BackendPersistence.ps1` para verificar permisos, escritura idempotente y persistencia tras reiniciar ambos procesos.
+
+Con los dos servicios iniciados en los puertos 8081 y 8082, genera cuentas temporales en Auth Emulator. El emulador Android debe tener acceso a esos puertos y a Auth Emulator. Instala los APK debug y de instrumentación en el dispositivo de prueba seleccionado por ADB.
 
 ```powershell
-adb shell am instrument -w -e deepSourceLive true cl.duoc.deepsource.test/androidx.test.runner.AndroidJUnitRunner
+$env:DS_TEST_EVIDENCE_DIR = 'build/integration'
+node scripts/Test-FirestoreIntegration.mjs --android-roles
+$testAccount = Get-Content "$env:DS_TEST_EVIDENCE_DIR/android-test-account.json" -Raw | ConvertFrom-Json
+$roleData = Get-Content "$env:DS_TEST_EVIDENCE_DIR/android-role-accounts.json" -Raw
+$roles = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($roleData))
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell am instrument -w -e deepSourceLive true -e eftTestEmail $testAccount.email -e eftTestPassword $testAccount.password -e eftRoleFixtures $roles cl.duoc.deepsource.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-La prueba en vivo crea y archiva registros de demostración en los servicios. Utilizar archivos H2 de pruebas. Para el recorrido manual, comprobar: inicio como usuario y administrador, CRUD del catálogo, horas y estadísticas, conservación del historial, recuperación ante desconexión, feriado visible, widget, temporizador y notificaciones.
+Las cuentas temporales sirven exclusivamente para Firebase Emulator Suite. Antes de repetir la instrumentación, ejecuta `node scripts/Test-FirestoreIntegration.mjs --android-fixtures-only` y vuelve a cargar los dos archivos JSON generados. Esto prepara cuentas y proyectos con historial vacío sin repetir la integración HTTP.
 
-### Verificación del 26 de noviembre de 2026
+## Controles de producción
 
-- Compilaron el APK debug, el APK de pruebas y ambos JAR. Pasaron 22 pruebas JVM, 15 pruebas instrumentadas en el emulador y 4 pruebas HTTP del backend.
-- JaCoCo midió 1306 de 1499 líneas en las fuentes de lógica escritas en el proyecto (87,12 %), 1970 de 2209 en esos paquetes incluyendo Room generado (89,18 %) y 3378 de 5416 en el informe global (62,37 %).
-- Los logs de `build/ev4-android/` registran el CRUD que Android ejecutó contra ambos servicios. La suite confirmó también una consulta Retrofit real de feriados de Chile y el aviso visible en el calendario con una respuesta controlada.
-- La prueba `Test-BackendPersistence.ps1` guardó un proyecto y una tarea, reinició ambos procesos y confirmó su lectura desde los mismos archivos H2.
+Consulta [protección y auditoría](docs/seguridad.md) y [configuración de Firebase para el APK firmado](docs/firebase-produccion.md). La [guía de operación y release](RELEASE.md) describe el arranque con ADC independientes y el piloto HTTPS con dos Cloudflare Quick Tunnels. Remote Config distribuye un par de destinos con autorización firmada y caducidad. La rotación de direcciones se aplica al siguiente uso de Retrofit sin recompilar. Los orígenes Java escuchan en loopback.
 
-## APK firmado y configuración release
+Una vez configurada la identidad de operador, inicia y supervisa el piloto con `./scripts/Infrastructure.ps1 Start -AuthorizeRemote`. Detén el piloto desde otra terminal con `./scripts/Infrastructure.ps1 Stop -AuthorizeRemote`. El primer comando expone los túneles y publica sus direcciones. El segundo revoca el par de la sesión y detiene sus procesos. Ejecuta `./scripts/Test-RemoteConfig.ps1` para comprobar en local la actualización atómica, los conflictos y la revocación con una plantilla simulada. App Check se mantiene en observación y Crashlytics se compila con recopilación desactivada por defecto.
 
-Definir localmente `DS_RELEASE_STORE_FILE`, `DS_RELEASE_STORE_PASSWORD`, `DS_RELEASE_KEY_ALIAS` y `DS_RELEASE_KEY_PASSWORD` junto con las dos URL release. La configuración de Gradle usa esos valores para firmar `assembleRelease`. El APK release fue generado y verificado con firma v2 el 26 de noviembre de 2026, según el resultado de la compilación y verificación de release. Está disponible en [GitHub Releases](https://github.com/Nxcho777/DeepSource-LMJJ/releases), junto con las instrucciones RELEASE.md, el proxy TLS y la evidencia de firma. El APK usa HTTPS localhost:8441 y localhost:8442 mediante un proxy local y ADB reverse; consultar RELEASE.md para ejecutarlo. La variante debug de Android Studio no requiere ese proxy. Verificar con `apksigner verify --verbose --print-certs <apk>` e instalar el APK en el dispositivo de destino. Guardar el keystore y sus credenciales fuera del repositorio público.
+## Firma y release
 
-## Planificación y colaboración
+`scripts/Build-Release.ps1` usa una credencial cifrada del perfil local o solicita las contraseñas en la terminal. Compara el certificado JKS con el APK anterior, incorpora la clave pública de autorización de destinos y verifica el resultado con `apksigner`. El APK y su suma SHA-256 quedan en `build/release`. ADB Reverse se utiliza para conectar un dispositivo USB con los servicios de depuración.
 
-- [Tablero Trello](https://trello.com/b/Et6gt57B/deepsourceapp)
-- [Código fuente EV4](https://github.com/Nxcho777/DeepSource-LMJJ/tree/ev4)
+El [release anterior](https://github.com/Nxcho777/DeepSource-LMJJ/releases/tag/v1.0-ev4) conserva su APK firmado y sus instrucciones de ejecución.
 
-## Integrantes
+## Colaboración
 
-- José Dolorier
-- Jonathan Illanes
-- Matías Rojas
-- Lucas Saá
-
+- José Dolorier, Jonathan Illanes, Matías Rojas y Lucas Saá.
+- [Repositorio GitHub](https://github.com/Nxcho777/DeepSource-LMJJ) y [tablero Trello](https://trello.com/b/Et6gt57B/deepsourceapp).

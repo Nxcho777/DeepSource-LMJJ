@@ -1,5 +1,7 @@
 package cl.duoc.deepsource.data.local
 
+import cl.duoc.deepsource.data.repository.testRepository
+
 import android.database.sqlite.SQLiteDatabase
 import cl.duoc.deepsource.data.repository.DeepSourceRepository
 import kotlinx.coroutines.flow.first
@@ -44,7 +46,7 @@ class LegacyRoomMigrationTest {
         }
         val database = DeepSourceDatabase.openDatabase(context, name)
         try {
-            val repository = DeepSourceRepository(database)
+            val repository = testRepository(database)
             val atlas = repository.getProjects().single { it.id == "project-1" }
             assertEquals(600, atlas.registeredMinutes)
             assertFalse(atlas.archived)

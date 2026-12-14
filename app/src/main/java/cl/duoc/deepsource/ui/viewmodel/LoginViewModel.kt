@@ -1,99 +1,144 @@
 package cl.duoc.deepsource.ui.viewmodel
 
-import android.util.Patterns
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import cl.duoc.deepsource.data.auth.AuthRepository
+import cl.duoc.deepsource.domain.model.registrationPasswordError
+import com.google.firebase.auth.FirebaseAuthException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+enum class AuthForm { LOGIN, REGISTER, RESET }
 
 data class LoginUiState(
-    val username: String = "marina.soto@deepsource.cl",
-    val password: String = "deepsource",
+    val form: AuthForm = AuthForm.LOGIN,
+    val username: String = "",
+    val password: String = "",
+    val confirmation: String = "",
+    val name: String = "",
     val passwordVisible: Boolean = false,
-    val rememberMe: Boolean = true,
+    val rememberMe: Boolean = false,
     val usernameError: String? = null,
     val passwordError: String? = null,
-    val loginError: String? = null
+    val confirmationError: String? = null,
+    val nameError: String? = null,
+    val loginError: String? = null,
+    val message: String? = null,
+    val busy: Boolean = false
 )
 
-/** The demo login has no authentication service yet; navigation stays in the NavHost. */
-class LoginViewModel(private val savedStateHandle: SavedStateHandle) : ViewModel() {
+class LoginViewModel(private val savedState: SavedStateHandle, private val auth: AuthRepository) : ViewModel() {
     companion object {
-        val Factory = viewModelFactory { initializer { LoginViewModel(createSavedStateHandle()) } }
+        fun factory(auth: AuthRepository) = viewModelFactory {
+            initializer { LoginViewModel(createSavedStateHandle(), auth) }
+        }
     }
 
-    private val _uiState = MutableStateFlow(LoginUiState(
-        username = savedStateHandle["username"] ?: "marina.soto@deepsource.cl",
-        password = savedStateHandle["password"] ?: "deepsource",
-        rememberMe = savedStateHandle["rememberMe"] ?: true
+    private val state = MutableStateFlow(LoginUiState(
+        username = savedState["email"] ?: "", rememberMe = savedState["rememberEmail"] ?: false
     ))
-    val uiState: StateFlow<LoginUiState> = _uiState.asStateFlow()
+    val uiState = state.asStateFlow()
+    val session = auth.session
 
-    fun setUsername(value: String) {
-        savedStateHandle["username"] = value
-        _uiState.update { it.copy(username = value, usernameError = null, loginError = null) }
+    fun setUsername(value: String) = state.update { it.copy(username = value, usernameError = null, loginError = null) }
+    fun setPassword(value: String) = state.update { it.copy(password = value, passwordError = null, loginError = null) }
+    fun setConfirmation(value: String) = state.update { it.copy(confirmation = value, confirmationError = null) }
+    fun setName(value: String) = state.update { it.copy(name = value, nameError = null) }
+    fun togglePasswordVisibility() = state.update { it.copy(passwordVisible = !it.passwordVisible) }
+    fun setRememberMe(value: Boolean) = state.update { it.copy(rememberMe = value) }
+    fun showGoogleHelp() = state.update { it.copy(message = "Ingresa con el correo y contraseña de tu cuenta DeepSource.") }
+
+    fun showForm(form: AuthForm) {
+        if (state.value.busy) return
+        state.update { LoginUiState(form = form, username = it.username, rememberMe = it.rememberMe) }
     }
 
-    fun setPassword(value: String) {
-        savedStateHandle["password"] = value
-        _uiState.update { it.copy(password = value, passwordError = null, loginError = null) }
-    }
-
-    fun togglePasswordVisibility() = _uiState.update { it.copy(passwordVisible = !it.passwordVisible) }
-
-    fun setRememberMe(value: Boolean) {
-        savedStateHandle["rememberMe"] = value
-        _uiState.update { it.copy(rememberMe = value) }
-    }
-
-    fun loginEmail(): String = _uiState.value.username.trim()
-
-    fun showGoogleHelp() = _uiState.update {
-        it.copy(loginError = "Esta versión usa cuentas locales de DeepSource. Ingresa con tu correo y contraseña.")
-    }
-
-    fun showPasswordHelp() = _uiState.update {
-        it.copy(loginError = "Solicita las credenciales de evaluación al equipo de DeepSource.")
-    }
-
-    fun validateLogin(): Boolean {
-        val email = _uiState.value.username.trim()
-        val password = _uiState.value.password
-        val usernameError = when {
-            email.isBlank() -> "Ingresa tu correo electrónico."
-            !Patterns.EMAIL_ADDRESS.matcher(email).matches() -> "Ingresa un correo electrónico válido."
-            else -> null
-        }
-        val passwordError = if (password.isBlank()) "Ingresa tu contraseña." else null
-
-        if (usernameError != null || passwordError != null) {
-            _uiState.update {
-                it.copy(usernameError = usernameError, passwordError = passwordError, loginError = null)
+    fun submit() {
+        val form = state.value
+        if (form.busy) return
+        val validated = validateAuthForm(form)
+        state.value = validated
+        if (listOf(validated.usernameError, validated.passwordError, validated.confirmationError, validated.nameError).any { it != null }) return
+        val email = form.username.trim()
+        savedState["rememberEmail"] = form.rememberMe
+        savedState["email"] = email.takeIf { form.rememberMe }
+        execute {
+            when (form.form) {
+                AuthForm.LOGIN -> auth.signIn(email, form.password)
+                AuthForm.REGISTER -> auth.register(form.name.trim(), email, form.password)
+                AuthForm.RESET -> {
+                    try {
+                        auth.sendReset(email)
+                    } catch (error: FirebaseAuthException) {
+                        if (error.errorCode != "ERROR_USER_NOT_FOUND") throw error
+                    }
+                    state.update { it.copy(message = "Si el correo tiene una cuenta, recibirá un enlace para restablecer la contraseña.") }
+                }
             }
-            return false
+            state.update { it.copy(password = "", confirmation = "", passwordVisible = false) }
         }
+    }
 
-        // Este proyecto solo tiene las credenciales demostrativas existentes.
-        val demoCredentialsValid = when {
-            email.equals("marina.soto@deepsource.cl", ignoreCase = true) -> password == "deepsource"
-            email.equals("admin@deepsource.cl", ignoreCase = true) -> password == "deepsource-admin"
-            else -> false
-        }
-        if (!demoCredentialsValid) {
-            _uiState.update {
-                it.copy(usernameError = null, passwordError = null, loginError = "Correo o contraseña incorrectos.")
+    fun checkVerification() = execute { auth.refresh() }
+    fun resendVerification() = execute {
+        auth.sendVerification()
+        state.update { it.copy(message = "Enviamos un enlace de verificación. Revisa tu correo.") }
+    }
+
+    fun signOut() {
+        auth.signOut()
+        state.value = LoginUiState(username = savedState["email"] ?: "", rememberMe = savedState["rememberEmail"] ?: false)
+    }
+
+    private fun execute(operation: suspend () -> Unit) {
+        if (state.value.busy) return
+        state.update { it.copy(busy = true, loginError = null, message = null) }
+        viewModelScope.launch {
+            try {
+                operation()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: FirebaseAuthException) {
+                val passwordRejected = error.errorCode in setOf("ERROR_WEAK_PASSWORD", "ERROR_PASSWORD_DOES_NOT_MEET_REQUIREMENTS")
+                val message = when (error.errorCode) {
+                    "ERROR_TOO_MANY_REQUESTS" -> "Espera un momento antes de volver a intentarlo."
+                    "ERROR_WEAK_PASSWORD", "ERROR_PASSWORD_DOES_NOT_MEET_REQUIREMENTS" -> "La contraseña no cumple la política de seguridad."
+                    "ERROR_EMAIL_ALREADY_IN_USE" -> "No se pudo registrar la cuenta. Puedes iniciar sesión o recuperar tu contraseña."
+                    else -> "No se pudo completar la operación. Revisa los datos o vuelve a intentarlo."
+                }
+                state.update { if (passwordRejected) it.copy(passwordError = message)
+                    else it.copy(loginError = message) }
+            } catch (_: Exception) {
+                state.update { it.copy(loginError = "No se pudo conectar con el servicio de autenticación.") }
+            } finally {
+                state.update { it.copy(busy = false) }
             }
-            return false
         }
-
-        _uiState.update {
-            it.copy(usernameError = null, passwordError = null, loginError = null)
-        }
-        return true
     }
 }
+
+internal fun validateAuthForm(state: LoginUiState): LoginUiState = state.copy(
+    usernameError = when {
+        state.username.isBlank() -> "Ingresa tu correo electrónico."
+        !state.username.trim().matches(Regex("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")) || state.username.trim().length > 254 ->
+            "Ingresa un correo electrónico válido."
+        else -> null
+    },
+    passwordError = when {
+        state.form == AuthForm.RESET -> null
+        state.password.isBlank() -> "Ingresa tu contraseña."
+        state.form == AuthForm.REGISTER -> registrationPasswordError(state.password)
+        else -> null
+    },
+    nameError = if (state.form == AuthForm.REGISTER) cl.duoc.deepsource.domain.model.profileNameError(state.name) else null,
+    confirmationError = if (state.form == AuthForm.REGISTER && (state.confirmation.isEmpty() || state.confirmation != state.password))
+        "Las contraseñas deben coincidir." else null,
+    loginError = null
+)

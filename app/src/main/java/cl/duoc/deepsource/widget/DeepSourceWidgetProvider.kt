@@ -18,11 +18,75 @@ import cl.duoc.deepsource.MainActivity
 import cl.duoc.deepsource.ui.component.ProjectIcons
 import cl.duoc.deepsource.R
 import cl.duoc.deepsource.data.repository.DeepSourceRepository
+import cl.duoc.deepsource.data.repository.WorklogWorker
+import cl.duoc.deepsource.data.auth.FirebaseAuthRepository
+import cl.duoc.deepsource.data.auth.Session
+import cl.duoc.deepsource.data.local.DeepSourceDatabase
+import cl.duoc.deepsource.domain.model.User
+import cl.duoc.deepsource.domain.model.RegistrationDates
 import cl.duoc.deepsource.navigation.AppDestination
+import cl.duoc.deepsource.notification.AndroidTimeEntryNotifier
+import java.time.Clock
+import java.time.ZoneId
 import kotlinx.coroutines.runBlocking
-import java.time.LocalDate
 
-class DeepSourceWidgetProvider : AppWidgetProvider() {
+internal fun styleWidgetTimer(
+    context: Context,
+    views: RemoteViews,
+    minWidth: Int,
+    minHeight: Int,
+    icon: Int,
+    projectName: String,
+    status: String
+) {
+    val fontScale = context.resources.configuration.fontScale.coerceAtLeast(1f)
+    val compact = minHeight < 205 * fontScale
+    val spacious = minHeight >= 240 * fontScale && minWidth >= 250 * fontScale
+    val iconView = if (spacious) R.id.widget_selected_icon_spacious else R.id.widget_selected_icon
+    val nameView = if (spacious) R.id.widget_selected_name_spacious else R.id.widget_selected_name
+    listOf(
+        R.id.widget_selected_icon to R.id.widget_selected_icon_spacious,
+        R.id.widget_selected_name to R.id.widget_selected_name_spacious
+    ).forEach { (compactView, spaciousView) ->
+        views.setViewVisibility(compactView, if (spacious) View.GONE else View.VISIBLE)
+        views.setViewVisibility(spaciousView, if (spacious) View.VISIBLE else View.GONE)
+    }
+    val density = context.resources.displayMetrics.density
+    fun dp(value: Int) = (value * density).toInt()
+    val padded = spacious && minHeight >= 260 * fontScale
+    val clockVerticalPadding = dp(if (padded) 4 else 0)
+    val clockHorizontalPadding = dp(9)
+    views.setViewPadding(R.id.widget_timer_root, dp(11), dp(if (compact) 2 else 5), dp(11), dp(if (compact) 3 else 6))
+    views.setViewPadding(R.id.widget_selected_project, 0, 0, 0, dp(if (padded) 3 else 1))
+    views.setViewPadding(R.id.widget_clock_panel, clockHorizontalPadding, clockVerticalPadding,
+        clockHorizontalPadding, clockVerticalPadding)
+    views.setViewPadding(R.id.widget_timer_status, dp(12), dp(if (padded) 2 else 0), dp(12), dp(if (padded) 2 else 0))
+    views.setTextViewTextSize(nameView, TypedValue.COMPLEX_UNIT_SP,
+        if (compact) 15f else if (spacious) 21f else 18f)
+    views.setTextViewTextSize(R.id.widget_timer, TypedValue.COMPLEX_UNIT_SP,
+        if (compact) 25f else if (spacious) 35f else 31f)
+    views.setTextViewTextSize(R.id.widget_timer_status, TypedValue.COMPLEX_UNIT_SP,
+        if (compact) 10f else 12f)
+    val buttonText = if (minWidth < 220) 11f else 13f
+    views.setTextViewTextSize(R.id.widget_start, TypedValue.COMPLEX_UNIT_SP, buttonText)
+    views.setTextViewTextSize(R.id.widget_pause, TypedValue.COMPLEX_UNIT_SP, buttonText)
+    views.setTextViewTextSize(R.id.widget_finish, TypedValue.COMPLEX_UNIT_SP, buttonText)
+    views.setImageViewResource(iconView, icon)
+    views.setTextViewText(nameView, projectName)
+    views.setTextViewText(R.id.widget_timer_status, status)
+}
+
+internal fun widgetAccount(context: Context): User? =
+    (FirebaseAuthRepository.get(context).session.value as? Session.Verified)?.user
+
+class DeepSourceWidgetProvider internal constructor(
+    private val accountFor: (Context) -> User?,
+    private val registrationClock: Clock = Clock.system(ZoneId.of("America/Santiago")),
+    private val repositoryFor: (Context, User) -> DeepSourceRepository = { context, account ->
+        DeepSourceRepository(DeepSourceDatabase.forAccount(context, account.id), account, registrationClock)
+    }
+) : AppWidgetProvider() {
+    constructor() : this(::widgetAccount)
     companion object {
         private const val ACTION_SELECT = "cl.duoc.deepsource.widget.SELECT"
         private const val ACTION_OPEN_REGISTER = "cl.duoc.deepsource.widget.OPEN_REGISTER"
@@ -32,6 +96,9 @@ class DeepSourceWidgetProvider : AppWidgetProvider() {
         private const val ACTION_FINISH = "cl.duoc.deepsource.widget.FINISH"
         private const val ACTION_BACK = "cl.duoc.deepsource.widget.BACK"
         private const val ACTION_AURORA_FRAME = "cl.duoc.deepsource.widget.AURORA_FRAME"
+        private const val ACCOUNT = "widget_account"
+        private var renderedUid: String? = null
+
         private const val AURORA_INTERVAL_MS = 60_000L
 
         private fun auroraAlarm(context: Context, widgetId: Int): PendingIntent {
@@ -61,40 +128,85 @@ class DeepSourceWidgetProvider : AppWidgetProvider() {
         fun requestRefresh(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context,DeepSourceWidgetProvider::class.java))
-            ids.forEach { updateWidget(context,manager,it) }
+            val previous = renderedUid
+            val current = widgetAccount(context)?.id
+            if (previous != null && previous != current) {
+                ids.forEach { WidgetTimer(previous).pause(context, it) }
+            }
+            renderedUid = current
+            val account = widgetAccount(context)
+            ids.forEach { id ->
+                if (account?.role?.canRegisterTime != true) {
+                    account?.let { WidgetTimer(it.id).pause(context, id) }
+                    scheduleAurora(context, id, false)
+                }
+                updateWidget(context, manager, id, account)
+            }
         }
 
-        private fun action(context: Context, widgetId: Int, kind: String): PendingIntent {
+        internal suspend fun reconcileCatalog(
+            context: Context,
+            account: User,
+            repository: DeepSourceRepository,
+            activeAccount: () -> User? = { widgetAccount(context) },
+            render: () -> Unit = { requestRefresh(context) }
+        ) {
+            fun stillActive() = activeAccount()?.let { it.id == account.id && it.role == account.role } == true
+            if (!stillActive()) return
+            val manager = AppWidgetManager.getInstance(context)
+            val ids = manager.getAppWidgetIds(ComponentName(context, DeepSourceWidgetProvider::class.java))
+            if (ids.isEmpty()) return
+            val visible = repository.getProjects().filterNot { it.archived || it.isCompleted }.map { it.id }.toSet()
+            for (id in ids) {
+                if (!stillActive()) return
+                val timer = WidgetTimer(account.id)
+                timer.pruneSavedSessions(context, id, visible)
+                val project = timer.project(context, id) ?: continue
+                val task = timer.taskId(context, id)
+                val available = project in visible && (task == null || repository.getTasks(project).any { it.id == task })
+                if (!stillActive()) return
+                if (!available && timer.project(context, id) == project && timer.taskId(context, id) == task) {
+                    timer.clear(context, id)
+                    scheduleAurora(context, id, false)
+                }
+            }
+            if (stillActive()) render()
+        }
+
+        private fun action(context: Context, widgetId: Int, kind: String, uid: String?): PendingIntent {
             val intent=Intent(context,DeepSourceWidgetProvider::class.java).apply {
                 action=kind
+                putExtra(ACCOUNT, uid)
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,widgetId)
-                data=Uri.parse("deepsource://timer/$widgetId/$kind")
+                data=Uri.parse("deepsource://timer/$widgetId/$kind/${Uri.encode(uid.orEmpty())}")
             }
             return PendingIntent.getBroadcast(context,widgetId*17+kind.hashCode(),intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
+                PendingIntent.FLAG_UPDATE_CURRENT or if (kind == ACTION_SELECT) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE)
         }
 
-        private fun updateWidget(context: Context, manager: AppWidgetManager, widgetId: Int) {
-            val selected=WidgetTimer.project(context,widgetId)
-            val detail=selected!=null && WidgetTimer.isDetail(context,widgetId)
+        private fun updateWidget(context: Context, manager: AppWidgetManager, widgetId: Int, account: User? = widgetAccount(context)) {
+            val timer = WidgetTimer(account?.id)
+            val selected=timer.project(context,widgetId)
+            val detail=account?.role?.canRegisterTime == true && selected!=null && timer.isDetail(context,widgetId)
             // Dos layouts separados: Android nunca puede dibujar la lista detrás del reloj.
             val views=RemoteViews(context.packageName,
                 if(detail) R.layout.widget_deepsource_timer else R.layout.widget_deepsource)
 
             if(detail) {
-                views.setOnClickPendingIntent(R.id.widget_back,action(context,widgetId,ACTION_BACK))
-                views.setOnClickPendingIntent(R.id.widget_task_select,action(context,widgetId,ACTION_NEXT_TASK))
-                views.setOnClickPendingIntent(R.id.widget_start,action(context,widgetId,ACTION_START))
-                views.setOnClickPendingIntent(R.id.widget_pause,action(context,widgetId,ACTION_PAUSE))
-                views.setOnClickPendingIntent(R.id.widget_finish,action(context,widgetId,ACTION_FINISH))
+                views.setOnClickPendingIntent(R.id.widget_back,action(context,widgetId,ACTION_BACK, account?.id))
+                views.setOnClickPendingIntent(R.id.widget_task_select,action(context,widgetId,ACTION_NEXT_TASK, account?.id))
+                views.setOnClickPendingIntent(R.id.widget_start,action(context,widgetId,ACTION_START, account?.id))
+                views.setOnClickPendingIntent(R.id.widget_pause,action(context,widgetId,ACTION_PAUSE, account?.id))
+                views.setOnClickPendingIntent(R.id.widget_finish,action(context,widgetId,ACTION_FINISH, account?.id))
             } else {
                 val service=Intent(context,DeepSourceWidgetService::class.java).apply {
                     putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,widgetId)
-                    data=Uri.parse("deepsource://widget/projects/$widgetId")
+                    putExtra(ACCOUNT, account?.id)
+                    data=Uri.parse("deepsource://widget/projects/$widgetId/${Uri.encode(account?.id.orEmpty())}")
                 }
                 views.setRemoteAdapter(R.id.widget_projects,service)
                 views.setEmptyView(R.id.widget_projects,R.id.widget_empty)
-                views.setPendingIntentTemplate(R.id.widget_projects,action(context,widgetId,ACTION_SELECT))
+                views.setPendingIntentTemplate(R.id.widget_projects,action(context,widgetId,ACTION_SELECT, account?.id))
             }
             val home=Intent(context,MainActivity::class.java).apply {
                 putExtra(MainActivity.EXTRA_DESTINATION,AppDestination.Projects.route)
@@ -115,33 +227,24 @@ class DeepSourceWidgetProvider : AppWidgetProvider() {
                 )
             }
             if(detail) {
-                val status=WidgetTimer.status(context,widgetId)
-                val elapsed=WidgetTimer.elapsed(context,widgetId)
+                val status=timer.status(context,widgetId)
+                val elapsed=timer.elapsed(context,widgetId)
                 // El fondo Aurora animado vive detrás del contenido en el XML,
                 // igual que en la lista. No sustituirlo por un drawable estático.
                 // Ajustar tipografía al tamaño que reporta el launcher.
                 val options = manager.getAppWidgetOptions(widgetId)
                 val minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 180)
                 val minWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250)
-                val compact = minHeight < 135
-                val spacious = minHeight >= 220
-                views.setTextViewTextSize(R.id.widget_selected_name, TypedValue.COMPLEX_UNIT_SP,
-                    if (compact) 15f else if (spacious) 21f else 18f)
-                views.setTextViewTextSize(R.id.widget_timer, TypedValue.COMPLEX_UNIT_SP,
-                    if (compact) 25f else if (spacious) 35f else 31f)
-                views.setTextViewTextSize(R.id.widget_timer_status, TypedValue.COMPLEX_UNIT_SP,
-                    if (compact) 10f else 12f)
-                val buttonText = if (minWidth < 220) 11f else 13f
-                views.setTextViewTextSize(R.id.widget_start, TypedValue.COMPLEX_UNIT_SP, buttonText)
-                views.setTextViewTextSize(R.id.widget_pause, TypedValue.COMPLEX_UNIT_SP, buttonText)
-                views.setTextViewTextSize(R.id.widget_finish, TypedValue.COMPLEX_UNIT_SP, buttonText)
-                views.setImageViewResource(R.id.widget_selected_icon, ProjectIcons.resource(WidgetTimer.iconIndex(context,widgetId)))
-                views.setTextViewText(R.id.widget_selected_name,WidgetTimer.name(context,widgetId))
-                views.setTextViewText(R.id.widget_task_select, "Tarea: " + WidgetTimer.taskName(context,widgetId) + "  ›")
+                val statusText = when (status) {
+                    "running" -> "En progreso"
+                    "paused" -> if (timer.saveFailed(context, widgetId)) "No se guardó. Reintenta." else "En pausa"
+                    "saving" -> "Guardando…"
+                    else -> "Listo para iniciar"
+                }
+                styleWidgetTimer(context, views, minWidth, minHeight,
+                    ProjectIcons.resource(timer.iconIndex(context,widgetId)), timer.name(context,widgetId), statusText)
+                views.setTextViewText(R.id.widget_task_select, "Tarea: " + timer.taskName(context,widgetId) + "  ›")
                 views.setChronometer(R.id.widget_timer,SystemClock.elapsedRealtime()-elapsed,null,status=="running")
-                views.setTextViewText(R.id.widget_timer_status,when(status) {
-                    "running"->"En progreso";"paused"->"En pausa";"saving"->"Guardando…";else->"Listo para iniciar"
-                })
                 val ready=status=="ready" || status=="saving"
                 views.setViewVisibility(R.id.widget_start,if(ready) View.VISIBLE else View.GONE)
                 views.setViewVisibility(R.id.widget_timer_actions,if(ready) View.GONE else View.VISIBLE)
@@ -154,10 +257,11 @@ class DeepSourceWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onUpdate(context: Context,manager: AppWidgetManager,ids: IntArray) {
+        val timer = WidgetTimer(accountFor(context)?.id)
         ids.forEach {
-            updateWidget(context,manager,it)
+            updateWidget(context, manager, it, accountFor(context))
             scheduleAurora(context,it,
-                WidgetTimer.status(context,it) == "running" && WidgetTimer.isDetail(context,it))
+                timer.status(context,it) == "running" && timer.isDetail(context,it))
         }
     }
 
@@ -167,16 +271,18 @@ class DeepSourceWidgetProvider : AppWidgetProvider() {
         appWidgetId: Int,
         newOptions: Bundle
     ) {
+        val timer = WidgetTimer(accountFor(context)?.id)
         super.onAppWidgetOptionsChanged(context, manager, appWidgetId, newOptions)
-        updateWidget(context, manager, appWidgetId)
+        updateWidget(context, manager, appWidgetId, accountFor(context))
         scheduleAurora(context,appWidgetId,
-            WidgetTimer.status(context,appWidgetId) == "running" && WidgetTimer.isDetail(context,appWidgetId))
+            timer.status(context,appWidgetId) == "running" && timer.isDetail(context,appWidgetId))
     }
 
     override fun onDeleted(context: Context,ids: IntArray) {
+        val timer = WidgetTimer(accountFor(context)?.id)
         ids.forEach {
             scheduleAurora(context, it, false)
-            WidgetTimer.clear(context,it)
+            timer.clear(context,it)
         }
     }
 
@@ -193,23 +299,30 @@ class DeepSourceWidgetProvider : AppWidgetProvider() {
         if(intent.action==AppWidgetManager.ACTION_APPWIDGET_UPDATE) {
             val ids=intent.getIntArrayExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS)
                 ?:manager.getAppWidgetIds(ComponentName(context,DeepSourceWidgetProvider::class.java))
-            ids.forEach { updateWidget(context,manager,it) }
+            ids.forEach { updateWidget(context, manager, it, accountFor(context)) }
             return
         }
         val id=intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,AppWidgetManager.INVALID_APPWIDGET_ID)
         if(id==AppWidgetManager.INVALID_APPWIDGET_ID) return
+        val account = accountFor(context) ?: return
+        val timer = WidgetTimer(account.id)
         if (intent.action == ACTION_AURORA_FRAME) {
-            if (WidgetTimer.status(context,id) == "running" && WidgetTimer.isDetail(context,id)) {
+            if (account.role.canRegisterTime && timer.status(context,id) == "running" && timer.isDetail(context,id)) {
                 val prefs = context.getSharedPreferences("deepsource_widget_aurora", Context.MODE_PRIVATE)
                 val next = (prefs.getInt("frame.$id", 0) + 1) % 4
                 prefs.edit().putInt("frame.$id", next).apply()
-                updateWidget(context,manager,id)
+                updateWidget(context, manager, id, accountFor(context))
                 scheduleAurora(context,id,true)
             } else {
                 scheduleAurora(context,id,false)
             }
             return
         }
+        if (intent.getStringExtra(ACCOUNT) != account.id) return
+        if (!account.role.canRegisterTime &&
+            (intent.action != ACTION_SELECT || !intent.getBooleanExtra("widget_open_register", false))) return
+        val repository = repositoryFor(context, account)
+        fun stillActive() = accountFor(context)?.let { it.id == account.id && it.role == account.role } == true
         when(intent.action) {
             ACTION_SELECT -> {
                 // Pulsar la fila abre RegisterTimeScreen; el botón abre el cronómetro del widget.
@@ -224,68 +337,75 @@ class DeepSourceWidgetProvider : AppWidgetProvider() {
                     context.startActivity(open)
                     return
                 }
-                val projectId=intent.getStringExtra("widget_project_id") ?: return
-                val name=intent.getStringExtra("widget_project_name") ?: return
-                // Evita descartar accidentalmente una sesión en curso.
-                // Cada fila envía su ID y nombre. Si existe un cronómetro pausado,
-                // se conserva al cambiar de proyecto y se recupera al regresar.
-                WidgetTimer.selectOrRestore(
-                    context, id, projectId, name,
-                    intent.getIntExtra("widget_project_icon_index",0)
-                )
-            }
-            ACTION_NEXT_TASK -> {
-                if (WidgetTimer.status(context,id) == "running" || WidgetTimer.status(context,id) == "saving" ||
-                    WidgetTimer.elapsed(context,id) > 0L) return
-                val project = WidgetTimer.project(context,id) ?: return
+                val projectId = intent.getStringExtra("widget_project_id") ?: return
                 val pending = goAsync()
                 Thread {
                     try {
-                        val tasks = runBlocking { DeepSourceRepository.getInstance(context).getTasks(project) }
-                        if (tasks.isNotEmpty()) {
-                            val current = tasks.indexOfFirst { it.id == WidgetTimer.taskId(context,id) }
+                        val project = runBlocking { repository.getProjects().firstOrNull {
+                            it.id == projectId && !it.archived && !it.isCompleted
+                        } }
+                        if (project != null && stillActive()) {
+                            timer.selectOrRestore(context, id, project.id, project.name, project.iconIndex)
+                        }
+                    } finally {
+                        updateWidget(context, manager, id, accountFor(context))
+                        pending.finish()
+                    }
+                }.start()
+                return
+            }
+            ACTION_NEXT_TASK -> {
+                if (timer.status(context,id) == "running" || timer.status(context,id) == "saving" ||
+                    timer.elapsed(context,id) > 0L) return
+                val project = timer.project(context,id) ?: return
+                val pending = goAsync()
+                Thread {
+                    try {
+                        val tasks = runBlocking { repository.getTasks(project) }
+                        if (stillActive() && tasks.isNotEmpty()) {
+                            val current = tasks.indexOfFirst { it.id == timer.taskId(context,id) }
                             val next = tasks[(current + 1) % tasks.size]
-                            WidgetTimer.setTask(context,id,next.id,next.name)
+                            timer.setTask(context,id,next.id,next.name)
                         }
                     } catch (e: Exception) {
                         Log.e("DeepSourceWidget","No se pudieron cargar tareas",e)
                     } finally {
-                        updateWidget(context,manager,id)
+                        updateWidget(context, manager, id, accountFor(context))
                         pending.finish()
                     }
                 }.start()
                 return
             }
             ACTION_START -> {
-                if (WidgetTimer.taskId(context,id) == null) {
-                    val project = WidgetTimer.project(context,id) ?: return
+                if (timer.taskId(context,id) == null) {
+                    val project = timer.project(context,id) ?: return
                     val pending = goAsync()
                     Thread {
                         try {
-                            val tasks = runBlocking { DeepSourceRepository.getInstance(context).getTasks(project) }
+                            val tasks = runBlocking { repository.getTasks(project) }
                             val chosen = tasks.firstOrNull()
-                            if (chosen != null) {
-                                WidgetTimer.setTask(context,id,chosen.id,chosen.name)
-                                WidgetTimer.start(context,id)
+                            if (chosen != null && stillActive()) {
+                                timer.setTask(context,id,chosen.id,chosen.name)
+                                timer.start(context,id)
                             }
                         } finally {
-                            updateWidget(context,manager,id)
+                            updateWidget(context, manager, id, accountFor(context))
                             pending.finish()
                         }
                     }.start()
                     return
                 }
-                WidgetTimer.start(context,id)
+                timer.start(context,id)
             }
-            ACTION_PAUSE -> if(WidgetTimer.status(context,id)=="running") WidgetTimer.pause(context,id)
-                else WidgetTimer.start(context,id)
-            ACTION_BACK -> WidgetTimer.showList(context,id)
+            ACTION_PAUSE -> if(timer.status(context,id)=="running") timer.pause(context,id)
+                else timer.start(context,id)
+            ACTION_BACK -> timer.showList(context,id)
             ACTION_FINISH -> {
-                if(WidgetTimer.status(context,id)=="saving") return
-                val project=WidgetTimer.project(context,id) ?: return
-                val elapsed=WidgetTimer.elapsed(context,id)
-                WidgetTimer.finish(context,id)
-                updateWidget(context,manager,id)
+                if(timer.status(context,id)=="saving") return
+                val project=timer.project(context,id) ?: return
+                val elapsed=timer.elapsed(context,id)
+                timer.finish(context,id)
+                updateWidget(context, manager, id, accountFor(context))
                 val pendingResult=goAsync()
                 Thread {
                     try {
@@ -293,19 +413,25 @@ class DeepSourceWidgetProvider : AppWidgetProvider() {
                         // para no perder una sesión parcial de menos de un minuto.
                         val minutes=((elapsed+59999L)/60000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                         if(minutes>0) runBlocking {
-                            val userId=context.getSharedPreferences("deepsource_widget_timer",Context.MODE_PRIVATE)
-                                .getString("activeUserId",DeepSourceRepository.DEFAULT_USER_ID)
-                                ?:DeepSourceRepository.DEFAULT_USER_ID
-                            DeepSourceRepository.getInstance(context).addTimeEntry(
-                                project,userId,minutes,LocalDate.now().toString(),"Tiempo registrado desde widget", WidgetTimer.taskId(context,id)
-                            )
+                            check(stillActive()) { "La sesión del cronómetro cambió." }
+                            if (repository.getUser(account.id) == null) repository.setAccount(account)
+                            check(stillActive()) { "La sesión del cronómetro cambió." }
+                            val entry = repository.addTimeEntry(project, account.id, minutes,
+                                RegistrationDates(registrationClock).today.toString(), "Tiempo registrado desde widget", timer.taskId(context,id))
+                            if (stillActive()) {
+                                runCatching { WorklogWorker.schedule(context, account.id) }
+                                runCatching {
+                                    AndroidTimeEntryNotifier(context, ownerId = account.id)
+                                        .notifySaved(entry, timer.name(context, id))
+                                }
+                            }
                         }
-                        WidgetTimer.clear(context,id)
+                        timer.clear(context,id)
                     } catch(e: Exception) {
                         Log.e("DeepSourceWidget","No se pudo guardar la sesión",e)
-                        WidgetTimer.restore(context,id)
+                        timer.restore(context,id)
                     } finally {
-                        updateWidget(context,manager,id)
+                        updateWidget(context, manager, id, accountFor(context))
                         pendingResult.finish()
                     }
                 }.start()
@@ -313,8 +439,8 @@ class DeepSourceWidgetProvider : AppWidgetProvider() {
             }
             else -> return
         }
-        updateWidget(context,manager,id)
+        updateWidget(context, manager, id, accountFor(context))
         scheduleAurora(context,id,
-            WidgetTimer.status(context,id) == "running" && WidgetTimer.isDetail(context,id))
+            timer.status(context,id) == "running" && timer.isDetail(context,id))
     }
 }

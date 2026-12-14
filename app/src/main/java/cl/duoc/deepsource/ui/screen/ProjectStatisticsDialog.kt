@@ -45,10 +45,21 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import cl.duoc.deepsource.ui.component.CatalogFeedback
+import cl.duoc.deepsource.ui.component.SkeletonKind
+import cl.duoc.deepsource.ui.component.SkeletonRows
+import cl.duoc.deepsource.ui.viewmodel.CatalogPhase
+import cl.duoc.deepsource.ui.viewmodel.CatalogRequest
+import cl.duoc.deepsource.ui.viewmodel.refreshesConfirmedResult
 import cl.duoc.deepsource.domain.model.Project
 import cl.duoc.deepsource.domain.model.ProjectStatistics
 import cl.duoc.deepsource.domain.model.TimeEntry
@@ -73,7 +84,7 @@ private fun minutesLabel(minutes: Long): String =
     "${minutes / 60} h ${(minutes % 60).toString().padStart(2, '0')} min"
 
 @Composable
-fun ProjectStatisticsDialog(
+internal fun ProjectStatisticsDialog(
     project: Project,
     entries: List<TimeEntry>,
     users: List<User>,
@@ -81,17 +92,28 @@ fun ProjectStatisticsDialog(
     iconRes: Int,
     onDismiss: () -> Unit,
     onEdit: (() -> Unit)? = null,
-    onDelete: (() -> Unit)? = null
+    onDelete: (() -> Unit)? = null,
+    participantNames: Map<String, String> = emptyMap(),
+    historyPhase: CatalogPhase,
+    catalogRequest: CatalogRequest,
+    catalogError: String?,
+    onRetry: () -> Unit,
+    tasksContent: @Composable () -> Unit
 ) {
     val taskNames = remember(tasks) { tasks.associate { it.id to it.name } }
     var tab by remember(project.id) { mutableIntStateOf(0) }
     var selectedEntry by remember(project.id) { mutableStateOf<TimeEntry?>(null) }
-    val statistics = remember(project.totalMinutes, entries) { ProjectStatistics.calculate(project.totalMinutes, entries) }
+    val statistics = remember(project.totalMinutes, project.registeredMinutes, entries) {
+        ProjectStatistics.calculate(project.totalMinutes, entries, project.registeredMinutes.toLong())
+    }
     val byUser = statistics.byUser
+    val displayedPhase = if (tab == 1 && historyPhase == CatalogPhase.CONTENT && byUser.isEmpty()) CatalogPhase.EMPTY else historyPhase
+    val showConfirmedEmpty = displayedPhase == CatalogPhase.EMPTY ||
+        displayedPhase == CatalogPhase.REFRESHING && catalogRequest.refreshesConfirmedResult
     val totalLogged = statistics.registeredMinutes
     val projectTotal = statistics.plannedMinutes
     val percent = statistics.percent
-    val names = remember(users) { users.associate { it.id to it.name } }
+    val names = remember(users, participantNames) { participantNames + users.associate { it.id to it.name } }
 
     val maxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.70f
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -117,7 +139,7 @@ fun ProjectStatisticsDialog(
                 }
                 Text("✕", color = DeepSourceWhite, fontSize = 23.sp, modifier = Modifier.clickable(onClick = onDismiss).padding(8.dp))
             }
-            if (project.archived) Text("Eliminado del catálogo", color = Soft, fontSize = 12.sp)
+            if (project.archived) Text("Archivado · Eliminado del catálogo", color = Soft, fontSize = 12.sp)
             if (onEdit != null || onDelete != null) {
                 Row {
                     onEdit?.let { TextButton(onClick = it) { Text("Editar proyecto", color = Teal) } }
@@ -130,7 +152,8 @@ fun ProjectStatisticsDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("${project.status.label}  ·  ${byUser.size} participantes con registros",
+                val participantsLabel = "${byUser.size} participantes con registros"
+                Text(if (project.archived) participantsLabel else "${project.status.label}  ·  $participantsLabel",
                     color = Teal, fontSize = 12.sp)
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
@@ -182,21 +205,14 @@ fun ProjectStatisticsDialog(
                     Stat("${minutesLabel(totalLogged)}", "Registradas", Modifier.weight(1f))
                     Stat("${minutesLabel(projectTotal)}", "Asignadas", Modifier.weight(1f))
                 }
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(DeepSourceBlueAccent08.copy(alpha = 0.72f))) {
-                    listOf("Historial", "Participantes", "Detalles").forEachIndexed { index, label ->
-                        Box(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-                            .background(if (tab == index) Teal else DeepSourceTransparent)
-                            .clickable { tab = index }.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
-                            Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                                color = if (tab == index) Ink else Soft)
-                        }
-                    }
-                }
+                ProjectDetailTabs(tab) { tab = it }
+                if (tab <= 1) CatalogFeedback(displayedPhase, catalogRequest, error = catalogError, retry = onRetry)
                 when (tab) {
                     0 -> {
                         val ordered = remember(entries) { entries.sortedWith(compareByDescending<TimeEntry> { it.date }.thenByDescending { it.id }) }
-                        if (ordered.isEmpty()) EmptyText("Aún no hay registros de horas para este proyecto.")
-                        else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (historyPhase == CatalogPhase.INITIAL) SkeletonRows(SkeletonKind.HISTORY)
+                        if (ordered.isEmpty() && showConfirmedEmpty) EmptyText("Aún no hay registros de horas para este proyecto.")
+                        if (ordered.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             ordered.forEach { entry ->
                                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                                     .background(DeepSourceBlueAccent05.copy(alpha = 0.72f))
@@ -213,8 +229,9 @@ fun ProjectStatisticsDialog(
                         }
                     }
                     1 -> {
-                        if (byUser.isEmpty()) EmptyText("Todavía no hay participantes con horas registradas.")
-                        else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (displayedPhase == CatalogPhase.INITIAL) SkeletonRows(SkeletonKind.PARTICIPANT)
+                        if (byUser.isEmpty() && showConfirmedEmpty) EmptyText("Todavía no hay participantes con horas registradas.")
+                        if (byUser.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             byUser.forEach { (id, minutes) ->
                                 val index = byUser.indexOfFirst { it.first == id }
                                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
@@ -228,14 +245,16 @@ fun ProjectStatisticsDialog(
                             }
                         }
                     }
-                    else -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    2 -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Detail("Cliente", project.client)
                         Detail("Descripción", project.description)
-                        Detail("Estado", project.status.label)
+                        Detail("Estado", if (project.archived) "Archivado" else project.status.label)
                         Detail("Tiempo pendiente", minutesLabel(statistics.pendingMinutes))
                         if (statistics.hasOvertime)
                             Text("Se registraron horas por encima del total asignado.", color = DeepSourceRedAccent07, fontSize = 12.sp)
                     }
+                    3 -> tasksContent()
+                    else -> Unit
                 }
             } // scrollable content
         }
@@ -275,11 +294,45 @@ fun ProjectStatisticsDialog(
                     Detail("Participante", names[entry.userId] ?: "Usuario desconocido")
                     Detail("Fecha", entry.date)
                     Detail("Tiempo registrado", minutesLabel(entry.durationMinutes))
+                    Detail("Sincronización", when (entry.syncState) {
+                        cl.duoc.deepsource.domain.model.SyncState.LOCAL_ONLY -> "Histórico local"
+                        cl.duoc.deepsource.domain.model.SyncState.PENDING -> "Pendiente"
+                        cl.duoc.deepsource.domain.model.SyncState.SYNCED -> "Sincronizado"
+                        cl.duoc.deepsource.domain.model.SyncState.REJECTED -> "Rechazado"
+                    })
                     Detail("Descripción del registro", entry.note.ifBlank { "Sin descripción" })
                 }
                 Text("Volver al historial", color = Teal, fontSize = 13.sp,
                     modifier = Modifier.align(Alignment.CenterHorizontally)
                         .clickable { selectedEntry = null }.padding(8.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProjectDetailTabs(selected: Int, onSelect: (Int) -> Unit) {
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+        .background(DeepSourceBlueAccent08.copy(alpha = 0.72f)).selectableGroup()) {
+        val perRow = if (maxWidth < 300.dp * fontScale) 2 else 4
+        Column {
+            listOf("Historial", "Participantes", "Detalles", "Tareas").chunked(perRow).forEachIndexed { row, labels ->
+                Row(Modifier.fillMaxWidth()) {
+                    labels.forEachIndexed { column, label ->
+                        val index = row * perRow + column
+                        Box(
+                            Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                                .background(if (selected == index) Teal else DeepSourceTransparent)
+                                .selectable(selected == index, role = Role.Tab) { onSelect(index) }
+                                .heightIn(min = 44.dp).padding(horizontal = 3.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                                textAlign = TextAlign.Center, color = if (selected == index) Ink else Soft)
+                        }
+                    }
+                }
             }
         }
     }

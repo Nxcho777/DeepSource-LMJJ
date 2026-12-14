@@ -49,7 +49,7 @@ class DeepSourceRepositoryTest {
 
     @Test
     fun seedRunsOnceAndSurvivesReopen() = runBlocking {
-        val repository = DeepSourceRepository(database)
+        val repository = testRepository(database)
         repository.seedIfNeeded()
         repository.seedIfNeeded()
         assertEquals(4, repository.observeProjects().first().size)
@@ -57,7 +57,7 @@ class DeepSourceRepositoryTest {
 
         database.close()
         database = openDatabase()
-        val reopened = DeepSourceRepository(database)
+        val reopened = testRepository(database)
         reopened.seedIfNeeded()
         assertEquals(4, reopened.observeProjects().first().size)
         assertEquals(5, reopened.observeTimeEntries().first().size)
@@ -66,7 +66,7 @@ class DeepSourceRepositoryTest {
 
     @Test
     fun saveUpdatesEntryAndProjectAndInvalidUserChangesNeither() = runBlocking {
-        val repository = DeepSourceRepository(database)
+        val repository = testRepository(database)
         val entry = repository.addTimeEntry("project-1", "user-2", 45, "2026-11-02", "Prueba")
         assertEquals("user-2", entry.userId)
         assertEquals(645, repository.getProjects().first { it.id == "project-1" }.registeredMinutes)
@@ -82,8 +82,8 @@ class DeepSourceRepositoryTest {
 
     @Test
     fun viewModelSavesThroughRepositoryAndRetainsFormFields() = runBlocking {
-        val handle = SavedStateHandle()
-        val repository = DeepSourceRepository(database)
+        val handle = SavedStateHandle(mapOf("currentUserId" to "user-1", "userId" to "user-1"))
+        val repository = testRepository(database)
         val notifications = mutableListOf<Pair<TimeEntry, String>>()
         val viewModel = WorkspaceViewModel(repository, handle, {}, TimeEntryNotifier { entry, projectName ->
             notifications += entry to projectName
@@ -128,8 +128,8 @@ class DeepSourceRepositoryTest {
     @Test
     fun failedSaveDoesNotNotify() = runBlocking {
         var notificationCount = 0
-        val repository = DeepSourceRepository(database)
-        val viewModel = WorkspaceViewModel(repository, SavedStateHandle(), {}, TimeEntryNotifier { _, _ ->
+        val repository = testRepository(database)
+        val viewModel = WorkspaceViewModel(repository, SavedStateHandle(mapOf("currentUserId" to "user-1", "userId" to "user-1")), {}, TimeEntryNotifier { _, _ ->
             notificationCount++
             true
         }, context)
@@ -146,8 +146,8 @@ class DeepSourceRepositoryTest {
 
     @Test
     fun deniedNotificationDoesNotInterruptSavedRecord() = runBlocking {
-        val repository = DeepSourceRepository(database)
-        val viewModel = WorkspaceViewModel(repository, SavedStateHandle(), {}, TimeEntryNotifier { _, _ ->
+        val repository = testRepository(database)
+        val viewModel = WorkspaceViewModel(repository, SavedStateHandle(mapOf("currentUserId" to "user-1", "userId" to "user-1")), {}, TimeEntryNotifier { _, _ ->
             throw SecurityException("POST_NOTIFICATIONS denied")
         }, context)
         withTimeout(5_000) { viewModel.uiState.first { !it.isLoading && it.projects.isNotEmpty() } }

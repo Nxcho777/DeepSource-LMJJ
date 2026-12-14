@@ -1,0 +1,35 @@
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.result.UnresolvedDependencyResult
+import groovy.json.JsonOutput
+
+gradle.projectsEvaluated {
+    allprojects { target ->
+        def configurationsToScan = target.path == ':app'
+                ? ['debugRuntimeClasspath', 'releaseRuntimeClasspath']
+                : ['runtimeClasspath']
+        target.tasks.register('securityDependencyInventory') {
+            doLast {
+                def inventory = [:]
+                configurationsToScan.each { name ->
+                    def configuration = target.configurations.findByName(name)
+                    if (configuration == null) return
+                    def resolution = configuration.incoming.resolutionResult
+                    def components = resolution.allComponents.collect { it.id }
+                    def unresolved = resolution.allDependencies
+                            .findAll { it instanceof UnresolvedDependencyResult }
+                            .collect { it.attempted.displayName }.unique().sort()
+                    inventory[name] = [
+                            packages: components.findAll { it instanceof ModuleComponentIdentifier }
+                                    .collect { [name: "${it.group}:${it.module}", version: it.version] }
+                                    .unique().sort { it.name },
+                            unresolved: unresolved
+                    ]
+                }
+                def file = new File(target.layout.buildDirectory.get().asFile, 'security-dependencies.json')
+                file.parentFile.mkdirs()
+                file.text = JsonOutput.prettyPrint(JsonOutput.toJson(inventory))
+                println("Dependency inventory: " + file)
+            }
+        }
+    }
+}

@@ -1,5 +1,17 @@
+import java.net.URI
+import java.security.KeyFactory
+import java.security.interfaces.ECPublicKey
+import java.security.spec.X509EncodedKeySpec
+import java.util.Base64
 import org.gradle.testing.jacoco.plugins.JacocoTaskExtension
 import org.gradle.testing.jacoco.tasks.JacocoReport
+
+buildscript {
+    if (System.getenv("DS_CRASHLYTICS_BUILD") == "true") {
+        repositories { google(); mavenCentral() }
+        dependencies { classpath("com.google.firebase:firebase-crashlytics-gradle:3.0.6") }
+    }
+}
 
 plugins {
     alias(libs.plugins.android.application)
@@ -8,6 +20,9 @@ plugins {
     alias(libs.plugins.ksp)
     jacoco
 }
+
+val crashlyticsBuild = System.getenv("DS_CRASHLYTICS_BUILD") == "true"
+if (crashlyticsBuild) apply(plugin = "com.google.firebase.crashlytics")
 
 fun serviceUrl(property: String, fallback: String = ""): String =
     providers.gradleProperty(property).orElse(providers.environmentVariable(property))
@@ -23,8 +38,8 @@ android {
         applicationId = "cl.duoc.deepsource"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 3
+        versionName = "1.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -35,6 +50,8 @@ android {
 
     sourceSets.getByName("androidTest").assets.srcDir("$projectDir/schemas")
     sourceSets.getByName("test").resources.srcDir("$projectDir/schemas")
+    sourceSets.getByName("test").java.srcDir("src/testFixtures/kotlin")
+    sourceSets.getByName("androidTest").java.srcDir("src/testFixtures/kotlin")
     testOptions.unitTests.isIncludeAndroidResources = true
 
     compileOptions {
@@ -48,14 +65,17 @@ android {
         jvmTarget = "17"
     }
 
-    val releaseProjects = serviceUrl("DS_RELEASE_PROJECTS_URL")
-    val releaseTasks = serviceUrl("DS_RELEASE_TASKS_URL")
-    require(listOf(releaseProjects, releaseTasks).all { it.isEmpty() || it.startsWith("https://") }) {
-        "Las URL release deben usar HTTPS."
-    }
     val signingValues = listOf("DS_RELEASE_STORE_FILE", "DS_RELEASE_STORE_PASSWORD",
         "DS_RELEASE_KEY_ALIAS", "DS_RELEASE_KEY_PASSWORD").map { providers.environmentVariable(it).orNull }
+    val useCrashlytics = System.getenv("DS_RELEASE_CRASHLYTICS_COLLECTION") == "true"
+    require(!useCrashlytics || crashlyticsBuild) { "Crashlytics requiere el plugin de compilación y su ID de build." }
     if (signingValues.all { !it.isNullOrBlank() }) {
+        for (field in listOf("AUTH_PROJECT", "AUTH_APP_ID", "AUTH_API_KEY", "ENDPOINT_VERIFY_KEY")) {
+            val setting = "DS_RELEASE_$field"
+            require(!providers.gradleProperty(setting).orElse(providers.environmentVariable(setting)).orNull.isNullOrBlank()) {
+                "Falta $setting para firmar release."
+            }
+        }
         signingConfigs.create("ev4Release") {
             storeFile = file(signingValues[0]!!)
             storePassword = signingValues[1]
@@ -65,13 +85,43 @@ android {
     }
     buildTypes {
         debug {
-            buildConfigField("String", "PROJECTS_URL", quoted(serviceUrl("DS_DEBUG_PROJECTS_URL", "http://10.0.2.2:8081/")))
-            buildConfigField("String", "TASKS_URL", quoted(serviceUrl("DS_DEBUG_TASKS_URL", "http://10.0.2.2:8082/")))
+            buildConfigField("String", "AUTH_PROJECT", quoted("demo-deepsource"))
+            buildConfigField("String", "AUTH_APP_ID", quoted("1:123456789:android:deepsource"))
+            buildConfigField("String", "AUTH_API_KEY", quoted("emulator-key"))
+            val emulatorHost = providers.gradleProperty("DS_AUTH_EMULATOR_HOST").getOrElse("10.0.2.2")
+            require(emulatorHost in listOf("10.0.2.2", "127.0.0.1", "localhost")) { "Auth Emulator requiere loopback." }
+            buildConfigField("String", "AUTH_EMULATOR_HOST", quoted(emulatorHost))
+            for ((field, fallback) in mapOf("PROJECTS_URL" to "http://10.0.2.2:8081/", "TASKS_URL" to "http://10.0.2.2:8082/")) {
+                val url = serviceUrl("DS_DEBUG_$field", fallback)
+                val uri = URI(url)
+                require(uri.host in listOf("10.0.2.2", "127.0.0.1", "localhost") && uri.userInfo == null &&
+                    uri.rawQuery == null && uri.rawFragment == null && uri.scheme in listOf("http", "https")) {
+                    "Debug requiere URL separadas del entorno real."
+                }
+                buildConfigField("String", field, quoted(url))
+            }
         }
         release {
+            for (field in listOf("AUTH_PROJECT", "AUTH_APP_ID", "AUTH_API_KEY")) {
+                val property = "DS_RELEASE_$field"
+                val value = providers.gradleProperty(property).orElse(providers.environmentVariable(property)).getOrElse("")
+                if (field == "AUTH_PROJECT") require(!value.startsWith("demo-")) { "Release requiere un proyecto real." }
+                buildConfigField("String", field, quoted(value))
+            }
+            buildConfigField("String", "AUTH_EMULATOR_HOST", quoted(""))
+            val endpointKey = providers.gradleProperty("DS_RELEASE_ENDPOINT_VERIFY_KEY")
+                .orElse(providers.environmentVariable("DS_RELEASE_ENDPOINT_VERIFY_KEY")).getOrElse("")
+            if (endpointKey.isNotEmpty()) {
+                val der = Base64.getDecoder().decode(endpointKey)
+                val publicKey = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(der)) as ECPublicKey
+                require(publicKey.params.curve.field.fieldSize == 256) { "La firma de destinos requiere una clave EC P-256." }
+            }
+            buildConfigField("String", "ENDPOINT_VERIFY_KEY", quoted(endpointKey))
+            buildConfigField("boolean", "CRASHLYTICS_READY", crashlyticsBuild.toString())
+            buildConfigField("boolean", "CRASHLYTICS_OPT_IN",
+                useCrashlytics.toString())
+            if (!crashlyticsBuild) resValue("bool", "com.crashlytics.RequireBuildId", "false")
             signingConfig = signingConfigs.findByName("ev4Release")
-            buildConfigField("String", "PROJECTS_URL", quoted(releaseProjects))
-            buildConfigField("String", "TASKS_URL", quoted(releaseTasks))
         }
     }
 }
@@ -90,6 +140,14 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
+    implementation(platform("com.google.firebase:firebase-bom:34.5.0"))
+    implementation("com.google.firebase:firebase-auth")
+    releaseImplementation("com.google.firebase:firebase-appcheck-playintegrity")
+    releaseImplementation("com.google.firebase:firebase-messaging")
+    releaseImplementation("com.google.firebase:firebase-config")
+    releaseImplementation("com.google.firebase:firebase-crashlytics")
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
     implementation(libs.retrofit)
     implementation(libs.retrofit.gson)
     implementation(libs.okhttp)

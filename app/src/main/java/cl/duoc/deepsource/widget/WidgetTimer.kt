@@ -3,8 +3,9 @@ package cl.duoc.deepsource.widget
 import android.content.Context
 import android.os.SystemClock
 
-internal object WidgetTimer {
-    private fun prefs(context: Context) = context.getSharedPreferences("deepsource_widget_timer", Context.MODE_PRIVATE)
+internal class WidgetTimer(uid: String?) {
+    private val accountKey = uid?.let { cl.duoc.deepsource.data.local.DeepSourceDatabase.accountDatabaseName(it) } ?: "signed-out"
+    private fun prefs(context: Context) = context.getSharedPreferences("deepsource_widget_timer_$accountKey", Context.MODE_PRIVATE)
     private fun key(id: Int, name: String) = "$id.$name"
     fun isDetail(context: Context,id: Int) = prefs(context).getBoolean(key(id,"detail"),false)
     fun showDetail(context: Context,id: Int) { prefs(context).edit().putBoolean(key(id,"detail"),true).apply() }
@@ -30,7 +31,7 @@ internal object WidgetTimer {
     }
     fun select(context: Context, id: Int, projectId: String, projectName: String, iconIndex: Int) {
         prefs(context).edit().putString(key(id,"project"),projectId).putString(key(id,"name"),projectName).putInt(key(id,"iconIndex"),iconIndex)
-            .remove(key(id,"taskId")).remove(key(id,"taskName"))
+            .remove(key(id,"saveFailed")).remove(key(id,"taskId")).remove(key(id,"taskName"))
             .putBoolean(key(id,"detail"),true).putString(key(id,"status"),"ready").putLong(key(id,"accumulated"),0L).apply()
     }
     fun selectOrRestore(context: Context, id: Int, projectId: String, projectName: String, iconIndex: Int) {
@@ -41,7 +42,7 @@ internal object WidgetTimer {
         }
         // No se permite cambiar el proyecto mientras el cronómetro está corriendo:
         // se evita asignar accidentalmente horas al proyecto equivocado.
-        if (current != null && status(context,id) == "running") {
+        if (current != null && status(context,id) in setOf("running", "saving")) {
             showDetail(context,id)
             return
         }
@@ -63,11 +64,24 @@ internal object WidgetTimer {
         }
     }
 
+    fun pruneSavedSessions(context: Context, id: Int, visibleProjects: Set<String>) {
+        val pref = prefs(context)
+        val prefix = key(id, "saved.")
+        val edit = pref.edit()
+        pref.all.keys.filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }
+            .filterNot { it in visibleProjects }.forEach { projectId ->
+                edit.remove(key(id, "saved.$projectId"))
+                    .remove(key(id, "savedTask.$projectId"))
+                    .remove(key(id, "savedTaskName.$projectId"))
+            }
+        edit.apply()
+    }
+
     fun start(context: Context, id: Int) {
-        if (project(context,id)==null || status(context,id)=="running") return
+        if (project(context,id) == null || status(context,id) in setOf("running", "saving")) return
         prefs(context).edit().putLong(key(id,"startMono"),SystemClock.elapsedRealtime())
             .putLong(key(id,"startWall"),System.currentTimeMillis())
-            .putString(key(id,"status"),"running").apply()
+            .putString(key(id,"status"),"running").remove(key(id,"saveFailed")).apply()
     }
     fun pause(context: Context, id: Int) {
         if (status(context,id)!="running") return
@@ -79,13 +93,15 @@ internal object WidgetTimer {
         prefs(context).edit().putString(key(id,"status"),"saving").apply()
     }
     fun restore(context: Context,id: Int) {
-        prefs(context).edit().putString(key(id,"status"),"paused").apply()
+        prefs(context).edit().putString(key(id,"status"),"paused").putBoolean(key(id,"saveFailed"), true).apply()
     }
+
+    fun saveFailed(context: Context, id: Int) = prefs(context).getBoolean(key(id, "saveFailed"), false)
     fun clear(context: Context,id: Int) {
         val current = project(context,id)
         if (current != null) prefs(context).edit().remove(key(id,"saved.$current"))
             .remove(key(id,"savedTask.$current")).remove(key(id,"savedTaskName.$current")).apply()
         prefs(context).edit().remove(key(id,"project")).remove(key(id,"name"))
-            .remove(key(id,"status")).remove(key(id,"taskId")).remove(key(id,"taskName")).remove(key(id,"iconIndex")).remove(key(id,"detail")).remove(key(id,"accumulated")).apply()
+            .remove(key(id,"saveFailed")).remove(key(id,"status")).remove(key(id,"taskId")).remove(key(id,"taskName")).remove(key(id,"iconIndex")).remove(key(id,"detail")).remove(key(id,"accumulated")).apply()
     }
 }

@@ -7,6 +7,7 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import cl.duoc.deepsource.domain.model.Project
 import cl.duoc.deepsource.domain.model.TimeEntry
+import cl.duoc.deepsource.domain.model.SyncState
 import cl.duoc.deepsource.domain.model.User
 import cl.duoc.deepsource.domain.model.UserRole
 
@@ -20,7 +21,8 @@ data class ProjectEntity(
     val totalMinutes: Int,
     val isCompleted: Boolean = false,
     val iconIndex: Int = 0,
-    @ColumnInfo(defaultValue = "0") val archived: Boolean = false
+    @ColumnInfo(defaultValue = "0") val archived: Boolean = false,
+    @ColumnInfo(defaultValue = "1") val accessible: Boolean = true
 )
 
 @Entity(tableName = "users")
@@ -46,7 +48,8 @@ data class TimeEntryEntity(
     val durationMinutes: Int,
     val date: String,
     val note: String,
-    val taskId: String? = null
+    val taskId: String? = null,
+    @ColumnInfo(defaultValue = "'LOCAL_ONLY'") val syncState: String = SyncState.LOCAL_ONLY.name
 )
 
 /** Durable marker: deleting every project later must not cause a new seed. */
@@ -55,10 +58,10 @@ data class SeedStateEntity(@PrimaryKey val id: Int = 1)
 
 fun ProjectEntity.toDomain() = Project(id, name, description, client, registeredMinutes, totalMinutes, isCompleted, iconIndex, archived)
 fun Project.toEntity() = ProjectEntity(id, name, description, client, registeredMinutes, totalMinutes, isCompleted, iconIndex, archived)
-fun UserEntity.toDomain() = User(id, name, email, runCatching { UserRole.valueOf(role) }.getOrDefault(UserRole.USER))
+fun UserEntity.toDomain() = User(id, name, email, runCatching { UserRole.valueOf(role) }.getOrDefault(UserRole.COLLABORATOR))
 fun User.toEntity() = UserEntity(id, name, email, role.name)
-fun TimeEntryEntity.toDomain() = TimeEntry(id, projectId, userId, durationMinutes, date, note, taskId)
-fun TimeEntry.toEntity() = TimeEntryEntity(id, projectId, userId, durationMinutes, date, note, taskId)
+fun TimeEntryEntity.toDomain() = TimeEntry(id, projectId, userId, durationMinutes, date, note, taskId, SyncState.valueOf(syncState))
+fun TimeEntry.toEntity() = TimeEntryEntity(id, projectId, userId, durationMinutes, date, note, taskId, syncState.name)
 
 @Entity(tableName = "project_tasks", indices = [Index("projectId")],
     foreignKeys = [ForeignKey(entity = ProjectEntity::class, parentColumns = ["id"], childColumns = ["projectId"])])

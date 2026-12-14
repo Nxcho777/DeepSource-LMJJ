@@ -27,3 +27,9 @@ deepSource-pre-ev4-*.zip
 .env.*
 keystore.properties
 entrega-release/
+firebase-debug.log
+*-debug.log
+.firebase/
+*firebase-adminsdk*.json
+service-account*.json
+/app/google-services.json
