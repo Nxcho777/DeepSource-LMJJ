@@ -63,7 +63,8 @@ internal object FirebasePlatform {
                     .putBoolean("expired", revision.expired).commit()
             }, initialRevision = preferences.getString("statement", null)?.let {
                 EndpointRevision(preferences.getLong("issued", 0), it, preferences.getBoolean("expired", false))
-            }, elapsed = SystemClock::elapsedRealtime)
+            }, elapsed = SystemClock::elapsedRealtime,
+            cloudRunEndpoints = BuildConfig.CLOUD_RUN_PROJECTS_URL to BuildConfig.CLOUD_RUN_TASKS_URL)
         remoteConfig = FirebaseRemoteConfig.getInstance().also { config ->
             scope.launch {
                 try {

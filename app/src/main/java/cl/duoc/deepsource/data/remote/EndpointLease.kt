@@ -20,7 +20,8 @@ internal class EndpointLease(
     private val now: () -> Long = System::currentTimeMillis,
     private val recordRevision: (EndpointRevision) -> Boolean = { true },
     initialRevision: EndpointRevision? = null,
-    private val elapsed: () -> Long = { System.nanoTime() / 1_000_000 }
+    private val elapsed: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val cloudRunEndpoints: Pair<String, String>? = null
 ) {
     private data class Routes(val projects: HttpUrl, val tasks: HttpUrl, val expiresAt: Long)
 
@@ -70,7 +71,7 @@ internal class EndpointLease(
         val time = now()
         if (issued > time + CLOCK_TOLERANCE || expires - issued !in 1..MAX_LIFETIME) return null
         val revoke = projects.isEmpty() && tasks.isEmpty()
-        if (!revoke && (!HOST.matches(projects) || !HOST.matches(tasks) || projects == tasks)) return null
+        if (!revoke && !allowedPair(projects, tasks)) return null
 
         val statement = listOf("deepsource-endpoints-v1", project, issuedText, expiresText, projects, tasks).joinToString("\n")
         val verified = try {
@@ -110,10 +111,20 @@ internal class EndpointLease(
         return Routes(projects.toHttpUrl(), tasks.toHttpUrl(), expires)
     }
 
+    private fun allowedPair(projects: String, tasks: String): Boolean {
+        if (projects == tasks) return false
+        if (QUICK_TUNNEL.matches(projects) && QUICK_TUNNEL.matches(tasks)) return true
+        return cloudRunEndpoints?.let { (allowedProjects, allowedTasks) ->
+            projects == allowedProjects && tasks == allowedTasks && CLOUD_RUN.matches(projects) && CLOUD_RUN.matches(tasks)
+        } == true
+    }
+
     companion object {
         private const val MAX_LIFETIME = 2 * 60 * 60 * 1000L
         private const val CLOCK_TOLERANCE = 30_000L
-        private val HOST = Regex("https://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.trycloudflare\\.com/")
+        private const val DNS_LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+        private val QUICK_TUNNEL = Regex("https://$DNS_LABEL\\.trycloudflare\\.com/")
+        private val CLOUD_RUN = Regex("https://$DNS_LABEL(?:\\.$DNS_LABEL)?\\.run\\.app/")
         private val PROOF = Regex("[0-9]{13}\\.[0-9]{13}\\.[A-Za-z0-9+/]{80,110}={0,2}")
 
         fun decodeKey(value: String): PublicKey? = try {

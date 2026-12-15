@@ -185,7 +185,7 @@ try {
     Remove-Job $server -Force
 }
 
-foreach ($action in @('Start','Stop')) {
+foreach ($action in @('Start','Stop','PublishCloudRun','RevokeCloudRun')) {
     try {
         & (Join-Path $PSScriptRoot 'Infrastructure.ps1') $action
         throw 'Se aceptó la operación remota sin autorización.'

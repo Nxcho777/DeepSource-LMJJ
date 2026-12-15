@@ -7,10 +7,15 @@ param(
     [Parameter(Mandatory)][string]$EndpointPublicKeyFile,
     [string]$SigningCredentialFile,
     [string]$FirebaseConfig = (Join-Path (Split-Path -Parent $PSScriptRoot) 'app/google-services.json'),
-    [switch]$EnableCrashlyticsCollection
+    [switch]$EnableCrashlyticsCollection,
+    [string]$CloudRunEndpointsFile,
+    [string]$HostingProjectId
 )
 
 $ErrorActionPreference = 'Stop'
+if ([bool]$CloudRunEndpointsFile -ne [bool]$HostingProjectId) {
+    throw 'Indica -CloudRunEndpointsFile y -HostingProjectId juntos.'
+}
 $root = Split-Path -Parent $PSScriptRoot
 $keystoreFile = (Resolve-Path -LiteralPath $Keystore).ProviderPath
 $relative = [IO.Path]::GetRelativePath($root, $keystoreFile)
@@ -42,6 +47,12 @@ $app = @($firebase.client | Where-Object { $_.client_info.android_client_info.pa
 if ($app.Count -ne 1 -or $firebase.project_info.project_id -notmatch '^[a-z][a-z0-9-]{4,28}[a-z0-9]$' -or
     $firebase.project_info.project_id.StartsWith('demo-') -or !$app[0].api_key[0].current_key -or
     $app[0].client_info.mobilesdk_app_id -notmatch '^1:[0-9]+:android:[a-f0-9]+$') { throw 'Configuración Firebase Android inválida.' }
+$cloudRun = @{}
+if ($CloudRunEndpointsFile) {
+    Import-Module (Join-Path $PSScriptRoot 'CloudRunEndpoints.psm1')
+    $cloudRun = Read-DeepSourceCloudRunEndpoints -Path $CloudRunEndpointsFile `
+        -FirebaseProjectId $firebase.project_info.project_id -HostingProjectId $HostingProjectId
+}
 
 $sdk = @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT) | Where-Object { $_ } | Select-Object -First 1
 if (!$sdk) { throw 'Configura ANDROID_HOME con la ubicación del SDK.' }
@@ -60,6 +71,10 @@ function Read-ApkSignature([string]$Path) {
 
 $previous = Read-ApkSignature (Resolve-Path -LiteralPath $PreviousApk).ProviderPath
 $cert = New-TemporaryFile
+$cloudRunArgs = @(
+    "-PDS_RELEASE_CLOUD_RUN_PROJECTS_URL=$($cloudRun['projects_base_url'])"
+    "-PDS_RELEASE_CLOUD_RUN_TASKS_URL=$($cloudRun['tasks_base_url'])"
+)
 $envValues = @{
     DS_RELEASE_STORE_FILE=$keystoreFile; DS_RELEASE_KEY_ALIAS=$KeyAlias
     DS_RELEASE_ENDPOINT_VERIFY_KEY=$endpointPublicKey
@@ -82,7 +97,7 @@ try {
     }
     $keyPassword = if (!$signingCredential) { Read-Host 'Contraseña del alias (Enter si coincide con la del JKS)' -AsSecureString }
     $env:DS_RELEASE_KEY_PASSWORD = if ($keyPassword.Length) { [System.Net.NetworkCredential]::new('', $keyPassword).Password } else { $env:DS_RELEASE_STORE_PASSWORD }
-    & .\gradlew.bat --no-daemon --no-configuration-cache :app:lintVitalRelease :app:assembleRelease
+    & .\gradlew.bat --no-daemon --no-configuration-cache @cloudRunArgs :app:lintVitalRelease :app:assembleRelease
     if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación release o lintVitalRelease.' }
     $apk = Join-Path $root 'app/build/outputs/apk/release/app-release.apk'
     if ((Read-ApkSignature $apk) -ne $previous) { throw 'El APK release no coincide con el certificado anterior.' }

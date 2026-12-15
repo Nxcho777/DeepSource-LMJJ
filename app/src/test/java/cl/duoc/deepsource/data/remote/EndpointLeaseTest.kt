@@ -13,6 +13,8 @@ class EndpointLeaseTest {
     private val project = "deepsource-eft"
     private val projects = "https://example-projects.trycloudflare.com/"
     private val tasks = "https://example-tasks.trycloudflare.com/"
+    private val cloudProjects = "https://deepsource-projects-123456789.southamerica-west1.run.app/"
+    private val cloudTasks = "https://deepsource-tasks-example-uc.run.app/"
 
     private fun proof(p: String, t: String, issued: Long = time, expires: Long = issued + 60_000, name: String = project): String {
         val statement = listOf("deepsource-endpoints-v1", name, issued, expires, p, t).joinToString("\n")
@@ -75,6 +77,71 @@ class EndpointLeaseTest {
         time++
         restarted.update(projects, tasks, proof(projects, tasks))
         assertEquals(tasks, restarted.url(Backend.TASKS).toString())
+    }
+
+    @Test fun cloudRunRequiresTheConfiguredPairAndAValidSignature() {
+        val signed = proof(cloudProjects, cloudTasks)
+        val withoutCloudRun = EndpointLease(project, key.public, { time })
+        withoutCloudRun.update(cloudProjects, cloudTasks, signed)
+        assertNull(withoutCloudRun.url(Backend.PROJECTS))
+
+        val lease = EndpointLease(project, key.public, { time }, cloudRunEndpoints = cloudProjects to cloudTasks)
+        lease.update(cloudProjects, cloudTasks, proof(projects, tasks))
+        assertNull(lease.url(Backend.TASKS))
+        lease.update(cloudProjects, cloudTasks, signed)
+        assertEquals(cloudProjects, lease.url(Backend.PROJECTS).toString())
+        assertEquals(cloudTasks, lease.url(Backend.TASKS).toString())
+    }
+
+    @Test fun rejectsUnapprovedCloudRunHostsAndMixedPairsEvenWhenSigned() {
+        val lease = EndpointLease(project, key.public, { time }, cloudRunEndpoints = cloudProjects to cloudTasks)
+        val invalid = listOf(
+            "https://another-service.run.app/" to cloudTasks,
+            cloudTasks to cloudProjects,
+            cloudProjects to projects,
+            projects to cloudTasks,
+            cloudProjects to cloudProjects,
+            cloudProjects.replace("run.app/", "run.app.evil.test/") to cloudTasks,
+            cloudProjects.replace("run.app/", "run.app:443/") to cloudTasks,
+            cloudProjects.replace("https://", "http://") to cloudTasks,
+            cloudProjects.replace("https://", "https://user@") to cloudTasks,
+            "${cloudProjects}?q=1" to cloudTasks,
+            "${cloudProjects}#fragment" to cloudTasks,
+            "${cloudProjects}api" to cloudTasks
+        )
+        for ((p, t) in invalid) {
+            lease.update(p, t, proof(p, t))
+            assertNull(lease.url(Backend.PROJECTS))
+            assertNull(lease.url(Backend.TASKS))
+        }
+    }
+
+    @Test fun switchesToCloudflareAndBackWithoutAcceptingStaleCloudLeases() {
+        val cloudRun = cloudProjects to cloudTasks
+        var saved: EndpointRevision? = null
+        val lease = EndpointLease(project, key.public, { time }, { saved = it; true }, cloudRunEndpoints = cloudRun)
+        val original = proof(cloudProjects, cloudTasks)
+        lease.update(cloudProjects, cloudTasks, original)
+        assertEquals(cloudProjects, lease.url(Backend.PROJECTS).toString())
+        time++
+        val fallback = proof(projects, tasks)
+        lease.update(projects, tasks, fallback)
+        assertEquals(tasks, lease.url(Backend.TASKS).toString())
+        lease.update(cloudProjects, cloudTasks, original)
+        assertNull(lease.url(Backend.PROJECTS))
+
+        time++
+        val renewed = proof(cloudProjects, cloudTasks)
+        lease.update(cloudProjects, cloudTasks, renewed)
+        assertEquals(cloudTasks, lease.url(Backend.TASKS).toString())
+        time += 60_000
+        assertNull(lease.url(Backend.TASKS))
+        lease.update("", "", proof("", ""))
+        val restarted = EndpointLease(project, key.public, { time }, initialRevision = saved, cloudRunEndpoints = cloudRun)
+        restarted.update(cloudProjects, cloudTasks, renewed)
+        assertNull(restarted.url(Backend.TASKS))
+        restarted.update(projects, tasks, fallback)
+        assertNull(restarted.url(Backend.PROJECTS))
     }
 
     @Test fun sameProofCannotReviveAfterTheClockMovesBack() {

@@ -78,7 +78,7 @@ En Android, `ADMIN` accede a **Perfil → Administrar usuarios**. El directorio 
 
 El XML de JaCoCo se genera en `app/build/reports/coverage/test/debug/report.xml`. El resumen incluye línea global y fuentes de lógica escrita. Los repositorios y pantallas tienen pruebas separadas.
 
-La regresión de referencia para 1.2.0 pasó 71 pruebas JVM de Android, 32 instrumentadas, 7 de Projects y 4 de Tasks, además de dos recorridos HTTP contra Emulator Suite. La cobertura de fuentes de lógica escritas en el proyecto fue **85,38 % (2096/2455 líneas)**. La comprobación en un dispositivo físico pertenece al procedimiento de aceptación de release.
+Consulta el [estado de validación](docs/PROJECT_CONTEXT.md#estado-de-validación) para distinguir la última regresión local de la evidencia histórica. La [aceptación del APK](RELEASE.md#distribución-y-comprobación) se realiza en un dispositivo físico.
 
 Las suites Spring esperan Auth y Firestore Emulator activos y las variables del apartado de entorno local. Sus datos se escriben en espacios de prueba independientes. Después de compilar los dos JAR, ejecuta `.\scripts\Test-BackendPersistence.ps1` para verificar permisos, escritura idempotente y persistencia tras reiniciar ambos procesos.
 
@@ -99,13 +99,11 @@ Las cuentas temporales sirven exclusivamente para Firebase Emulator Suite. Antes
 
 ## Controles de producción
 
-Consulta [protección y auditoría](docs/seguridad.md) y [configuración de Firebase para el APK firmado](docs/firebase-produccion.md). La [guía de operación y release](RELEASE.md) describe el arranque con ADC independientes y el piloto HTTPS con dos Cloudflare Quick Tunnels. Remote Config distribuye un par de destinos con autorización firmada y caducidad. La rotación de direcciones se aplica al siguiente uso de Retrofit sin recompilar. Los orígenes Java escuchan en loopback.
-
-Una vez configurada la identidad de operador, inicia y supervisa el piloto con `./scripts/Infrastructure.ps1 Start -AuthorizeRemote`. Detén el piloto desde otra terminal con `./scripts/Infrastructure.ps1 Stop -AuthorizeRemote`. El primer comando expone los túneles y publica sus direcciones. El segundo revoca el par de la sesión y detiene sus procesos. Ejecuta `./scripts/Test-RemoteConfig.ps1` para comprobar en local la actualización atómica, los conflictos y la revocación con una plantilla simulada. App Check se mantiene en observación y Crashlytics se compila con recopilación desactivada por defecto.
+Projects y Tasks se ejecutan por separado en Cloud Run, región Santiago. Firebase conserva Auth, Firestore, FCM y Remote Config en el proyecto Spark. Remote Config entrega un par HTTPS firmado y temporal, con renovación operada. Los servicios usan ADC con identidades independientes. Consulta [arquitectura, despliegue y diagnóstico](docs/CLOUD_RUN.md), [configuración de Firebase](docs/firebase-produccion.md) y [controles de seguridad](docs/seguridad.md). [Cloudflare es el respaldo](RELEASE.md#arranque-operación-y-detención).
 
 ## Firma y release
 
-`scripts/Build-Release.ps1` usa una credencial cifrada del perfil local o solicita las contraseñas en la terminal. Compara el certificado JKS con el APK anterior, incorpora la clave pública de autorización de destinos y verifica el resultado con `apksigner`. El APK y su suma SHA-256 quedan en `build/release`. ADB Reverse se utiliza para conectar un dispositivo USB con los servicios de depuración.
+La [guía de release](RELEASE.md#firma-y-artefactos) documenta los requisitos de compilación y firma, el par autorizado de Cloud Run y la comprobación de la APK. El APK y su SHA-256 quedan localmente en `build/release`.
 
 El [release anterior](https://github.com/Nxcho777/DeepSource-LMJJ/releases/tag/v1.0-ev4) conserva su APK firmado y sus instrucciones de ejecución.
 

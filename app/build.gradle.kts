@@ -117,6 +117,19 @@ android {
                 require(publicKey.params.curve.field.fieldSize == 256) { "La firma de destinos requiere una clave EC P-256." }
             }
             buildConfigField("String", "ENDPOINT_VERIFY_KEY", quoted(endpointKey))
+            val cloudRunUrls = listOf("PROJECTS", "TASKS").associateWith { service ->
+                val property = "DS_RELEASE_CLOUD_RUN_${service}_URL"
+                providers.gradleProperty(property).orElse(providers.environmentVariable(property)).getOrElse("")
+            }
+            val dnsLabel = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+            val cloudRunUrl = Regex("https://$dnsLabel(?:\\.$dnsLabel)?\\.run\\.app/")
+            require(cloudRunUrls.values.all { it.isEmpty() } ||
+                (cloudRunUrls.values.all(cloudRunUrl::matches) && cloudRunUrls.values.toSet().size == 2)) {
+                "Configura dos URL HTTPS canónicas y distintas de Cloud Run, o deja ambas vacías."
+            }
+            for ((service, url) in cloudRunUrls) {
+                buildConfigField("String", "CLOUD_RUN_${service}_URL", quoted(url))
+            }
             buildConfigField("boolean", "CRASHLYTICS_READY", crashlyticsBuild.toString())
             buildConfigField("boolean", "CRASHLYTICS_OPT_IN",
                 useCrashlytics.toString())

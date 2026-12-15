@@ -1,10 +1,12 @@
 # Operación y release de DeepSource
 
+La [guía de Cloud Run](docs/CLOUD_RUN.md) describe el alojamiento principal, la publicación de destinos firmados y el diagnóstico del 401. Esta guía cubre la firma de la APK, su aceptación y la operación de Cloudflare como respaldo.
+
 ## Requisitos
 
-Usa PowerShell 7.5 o posterior, JDK 17, Android SDK 35 y Android SDK Build-Tools. Añade `java.exe`, `keytool.exe`, `gcloud.cmd` y `cloudflared.exe` al `PATH`. En Windows, instala el conector con `winget install --id Cloudflare.cloudflared --exact`. Abre una terminal nueva y ejecuta `cloudflared.exe --version`. [Descargas](https://developers.cloudflare.com/tunnel/downloads/)
+Para firmar usa PowerShell 7.5 o posterior, JDK 17 y Android SDK 35 con Build-Tools. Añade `java.exe` y `keytool.exe` al `PATH`. Para publicar destinos desde Windows necesitas `gcloud.cmd`. El respaldo requiere además `cloudflared.exe`. [Descargas de Cloudflare](https://developers.cloudflare.com/tunnel/downloads/)
 
-Prepara el proyecto Firebase en Spark, registra la app `cl.duoc.deepsource` y aplica las reglas e índices del repositorio. El servidor usa dos credenciales ADC de suplantación guardadas fuera de la copia de trabajo. Usa el directorio `DeepSource/gcloud` de tu perfil de usuario, con los subdirectorios `projects` y `tasks`. Cada uno contiene `application_default_credentials.json` para la respectiva cuenta `deepsource-projects` o `deepsource-tasks`. Descarga la configuración de la app registrada a `app/google-services.json`. Git ignora ese archivo local. [Configuración Firebase](docs/firebase-produccion.md)
+Usa la configuración Android registrada en `deepsource-eft` y guárdala en `app/google-services.json`, ignorado por Git. Para ejecutar los JAR de respaldo en Windows, usa `DeepSource/gcloud` en tu perfil, con una ADC de suplantación separada en cada subdirectorio `projects` y `tasks`. Cloud Run obtiene sus ADC de las identidades adjuntas en el alojamiento. [Configuración Firebase](docs/firebase-produccion.md) · [Identidades de Cloud Run](docs/CLOUD_RUN.md#3-preparar-el-plan-local-y-aplicar-iam-mínimo)
 
 ## Aprovisionamiento del operador
 
@@ -45,6 +47,8 @@ gcloud.cmd auth application-default print-access-token --quiet | Out-Null
 Ejecuta `./scripts/Infrastructure.ps1 Check` para verificar la ADC de operador, los permisos efectivos y un `PUT` con el ETag exacto en modo `validate_only`. Esta comprobación no publica una versión de Remote Config ni arranca servicios.
 
 ## Arranque, operación y detención
+
+Para activar el respaldo desde Cloud Run, [revoca primero el lease propio de Cloud Run](docs/CLOUD_RUN.md#destinos-firmados-y-respaldo). El supervisor administra exclusivamente los Quick Tunnels y sus autorizaciones.
 
 Compila los servicios desde la raíz. Se generan `backend/projects/build/libs/projects.jar` y `backend/tasks/build/libs/tasks.jar`.
 
@@ -88,16 +92,17 @@ El APK valida ambas URL HTTPS canónicas y la firma ECDSA, comprueba caducidad y
 
 ## Firma y artefactos
 
-Configura `ANDROID_HOME` y usa el JKS original, su alias y el APK anterior firmado como referencia. Antes de compilar, copia el APK y su checksum a un directorio de archivo por versión. Usa esa copia como `-PreviousApk`, porque el script escribe sobre `build/release/DeepSource.apk`. Ejecuta el script desde tu terminal. Las contraseñas se leen desde el archivo cifrado o mediante prompts y se retiran del entorno de compilación cuando termina.
+Configura `ANDROID_HOME` y usa el JKS original, su alias y el APK anterior firmado como referencia. Copia el APK y su checksum a un directorio de archivo por versión y usa esa copia como `-PreviousApk`. El script escribe en `build/release/DeepSource.apk`. Para el alojamiento principal, obtén `$hostingProject` y `$endpointFile` de la [guía de destinos firmados](docs/CLOUD_RUN.md#destinos-firmados-y-respaldo). El script lee contraseñas de la credencial cifrada o de la terminal y las retira del entorno al terminar.
 
 ```powershell
 .\scripts\Build-Release.ps1 `
   -Keystore '<ruta privada al JKS>' -KeyAlias '<alias>' `
   -PreviousApk '<APK firmado anterior>' `
-  -EndpointPublicKeyFile '<ruta al public.txt de Endpoint-Config.ps1>'
+  -EndpointPublicKeyFile '<ruta al public.txt de Endpoint-Config.ps1>' `
+  -HostingProjectId $hostingProject -CloudRunEndpointsFile $endpointFile
 ```
 
-El script ejecuta `lintVitalRelease` y genera `build/release/DeepSource.apk` y `build/release/SHA256SUMS.txt`. `apksigner` comprueba la firma v2 y la coincidencia del certificado con la versión anterior. El JKS, los ADC, la clave privada de destinos y las contraseñas se custodian fuera del proyecto y de los artefactos. Si autorizas la recogida de Crashlytics para una prueba controlada, el script admite `-EnableCrashlyticsCollection`. La recopilación queda desactivada por defecto. [Verificación con apksigner](https://developer.android.com/tools/apksigner)
+El script ejecuta `lintVitalRelease` y genera `build/release/DeepSource.apk` y `build/release/SHA256SUMS.txt`. `apksigner` comprueba la firma v2 y la coincidencia del certificado con la versión anterior. Para una APK exclusiva de Cloudflare, omite los dos argumentos de alojamiento. El JKS, los ADC, la clave privada de destinos y las contraseñas se custodian fuera del proyecto y de los artefactos. Para una prueba autorizada de Crashlytics, el script admite `-EnableCrashlyticsCollection`. La recopilación queda desactivada por defecto. [Verificación con apksigner](https://developer.android.com/tools/apksigner)
 
 Comprueba el checksum y la firma de la copia que vas a instalar. En el segundo comando, usa la versión de Build-Tools disponible en tu SDK.
 
@@ -115,7 +120,7 @@ Para restringir Android key, abre **Google Cloud Console → APIs y servicios �
 ## Distribución y comprobación
 
 - La versión **1.2.0** (`cl.duoc.deepsource`, `versionCode 3`) incorpora tareas desde el detalle, tareas iniciales, archivo separado de proyectos completados y Skeleton Loading. Usa los dos JAR del mismo árbol. Actualiza sobre la versión instalada conservando los datos, desde el instalador de Android o mediante `adb install -r build/release/DeepSource.apk` por USB. Comprueba en el teléfono que aparece 1.2.0 y se conserva la sesión o la información local. Android acepta para una actualización el mismo código de versión si coinciden el paquete y el certificado. [Reglas de actualización de Android](https://developer.android.com/google/play/app-updates)
-- Usa una red distinta a la del host del supervisor. Desde **Perfil → Administrar usuarios**, comprueba roles y asignaciones con cuentas autorizadas y confirma que los otros roles carecen de acceso administrativo. Verifica tareas, archivo, historial y sincronización al recuperar red. Comprueba también aurora, etiquetas flotantes, iniciales dinámicas y widget en tamaños compactos y amplios.
+- Usa un dispositivo físico con una red independiente. Desde **Perfil → Administrar usuarios**, comprueba roles y asignaciones con cuentas autorizadas y confirma que los otros roles carecen de acceso administrativo. Verifica tareas, archivo, historial y sincronización al recuperar red. Comprueba también aurora, etiquetas flotantes, iniciales dinámicas y widget en tamaños compactos y amplios.
 - En **Firebase Console → App Distribution**, selecciona la app Android, sube `DeepSource.apk` y agrega las notas de la versión. Distribuye únicamente cuando el grupo y la invitación estén autorizados. Comprueba la instalación en un teléfono físico desde otra red. [Distribución desde Firebase Console](https://firebase.google.com/docs/app-distribution/android/distribute-console)
-- En GitHub, prepara las notas con los cambios y requisitos de actualización. Cuando se autoricen el tag sobre el commit exacto y la publicación, adjunta `DeepSource.apk` y `SHA256SUMS.txt` a la misma versión. [GitHub Releases](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository)
-- En el teléfono, verifica el registro con un buzón autorizado y abre los enlaces reales de verificación y recuperación. Para FCM, arranca el supervisor con `Start -AuthorizeRemote -EnableFcm`, concede el permiso de notificaciones, activa las preferencias en Perfil y confirma la recepción de una asignación de proyecto y una actualización de tarea. Comprueba que un nuevo par firmado llegue por Remote Config y que la app conserve el trabajo offline. La recopilación de Crashlytics está desactivada en el APK definitivo. La comprobación de recepción requiere una compilación de validación aprobada con recopilación habilitada.
+- En GitHub, prepara las notas con los cambios y requisitos de actualización. El tag local `v1.2.0` apunta a la base anterior a Cloud Run. Una futura publicación de la APK requiere a la vez autorizar el tag correspondiente al árbol validado y adjuntar `DeepSource.apk` y `SHA256SUMS.txt` como artefactos de release, fuera del commit. [GitHub Releases](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository)
+- En el teléfono, verifica el registro con un buzón autorizado y abre los enlaces reales de verificación y recuperación. Para FCM, concede el permiso de notificaciones, activa la preferencia en Perfil y comprueba una asignación de Projects y un cambio de catálogo de Tasks. Repite con Cloudflare y `-EnableFcm` cuando se valide el respaldo. Comprueba también la recepción de un par firmado renovado y la conservación del trabajo offline. Una prueba de recopilación de Crashlytics usa un build de diagnóstico autorizado por separado. [Pruebas Firebase](docs/firebase-produccion.md)

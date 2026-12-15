@@ -1,19 +1,23 @@
 #requires -Version 7.5
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('Start','Check','Stop')][string]$Action,
+    [Parameter(Mandatory)][ValidateSet('Start','Check','Stop','PublishCloudRun','RevokeCloudRun')][string]$Action,
     [switch]$AuthorizeRemote,
-    [string]$Project = 'deepsource-eft',
+    [Alias('FirebaseProjectId')][string]$Project = 'deepsource-eft',
     [string]$FirebaseConfig = (Join-Path (Split-Path -Parent $PSScriptRoot) 'app/google-services.json'),
     [string]$AdcDirectory = (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'DeepSource/gcloud'),
     [string]$KeyDirectory = (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'DeepSource/endpoint-signing'),
     [ValidateRange(5,120)][int]$LeaseMinutes = 60,
     [ValidateRange(30,600)][int]$QuickTunnelDelaySeconds = 30,
-    [switch]$EnableFcm
+    [switch]$EnableFcm,
+    [string]$CloudRunEndpointsFile,
+    [string]$HostingProjectId
 )
 
 $ErrorActionPreference = 'Stop'
 if ($Action -ne 'Check' -and !$AuthorizeRemote) { throw 'La acción requiere autorización explícita. Usa -AuthorizeRemote cuando corresponda.' }
+if (($Action -eq 'PublishCloudRun') -ne [bool]$CloudRunEndpointsFile) { throw 'Indica -CloudRunEndpointsFile únicamente con PublishCloudRun.' }
+if ([bool]$CloudRunEndpointsFile -ne [bool]$HostingProjectId) { throw 'Indica -CloudRunEndpointsFile y -HostingProjectId juntos.' }
 if ($Project -cnotmatch '^[a-z][a-z0-9-]{4,28}[a-z0-9]$' -or $Project.StartsWith('demo-')) { throw 'Proyecto Firebase real inválido.' }
 Import-Module (Join-Path $PSScriptRoot 'RemoteConfig.psm1') -Force
 $root = Split-Path -Parent $PSScriptRoot
@@ -127,8 +131,58 @@ function Publish-Endpoints($Values, $Owned, [switch]$ClaimVacant, [switch]$IfOwn
 }
 
 function New-EndpointValues([string]$Mode) {
-    $json = & $signer $Mode -Project $Project -KeyDirectory $KeyDirectory -Minutes $LeaseMinutes
+    $origin = @{}
+    if ($Mode -eq 'Lease' -and $CloudRunEndpointsFile) {
+        $origin.CloudRunEndpointsFile = $CloudRunEndpointsFile
+        $origin.HostingProjectId = $HostingProjectId
+    }
+    $json = & $signer $Mode -FirebaseProjectId $Project -KeyDirectory $KeyDirectory -Minutes $LeaseMinutes @origin
     return ConvertFrom-Json -InputObject $json -AsHashtable -DateKind String
+}
+
+function Test-CloudRunOrigins($Values) {
+    foreach ($service in 'projects', 'tasks') {
+        $url = $Values["${service}_base_url"] + "api/v1/$service"
+        $response = Invoke-WebRequest -Uri $url -Method Get -MaximumRedirection 0 -SkipHttpErrorCheck -TimeoutSec 20
+        $identity = @($response.Headers['X-DeepSource-Service'])
+        if ($response.StatusCode -ne 401 -or $identity.Count -ne 1 -or $identity[0] -cne $service) {
+            throw "Cloud Run no confirmó el servicio $service mediante HTTPS."
+        }
+    }
+}
+
+function Save-CloudRunOwnership([string]$Path, [string[]]$Leases) {
+    $next = "$Path.next"
+    ConvertTo-Json -InputObject $Leases -Compress | Set-Content -LiteralPath $next
+    [IO.File]::Move($next, $Path, $true)
+}
+
+function Update-CloudRunEndpoints {
+    $guard = Open-SupervisorLock
+    try {
+        if (Read-SupervisorState) { throw 'Detén primero el supervisor de Cloudflare con Stop.' }
+        $ownership = Join-Path $runtime "cloud-run-$Project.json"
+        $owned = @(if (Test-Path -LiteralPath $ownership) {
+            Get-Content -LiteralPath $ownership -Raw | ConvertFrom-Json
+        })
+        $leasing = $Action -eq 'PublishCloudRun'
+        if (!$leasing -and !$owned.Count) { throw 'No se conoce ninguna autorización de Cloud Run de este publicador.' }
+        $mode = if ($leasing) { 'Lease' } else { 'Revoke' }
+        $values = New-EndpointValues $mode
+        $lease = $values.backend_endpoint_lease
+        $issued = [long]($lease.Split('.')[0])
+        if ($owned | Where-Object { [long]($_.Split('.')[0]) -ge $issued }) {
+            throw 'El reloj debe avanzar respecto a la última autorización de Cloud Run.'
+        }
+        if ($leasing) { Test-CloudRunOrigins $values }
+
+        # Retain a candidate before PUT in case a network error hides a successful write.
+        Save-CloudRunOwnership $ownership ($owned + $lease)
+        $status = Publish-Endpoints $values $owned -ClaimVacant:$leasing -IfOwned:(!$leasing)
+        $confirmed = if ($status -eq 'NotOwned') { $owned } else { @($lease) }
+        Save-CloudRunOwnership $ownership $confirmed
+        Write-Host "Resultado de Cloud Run en Remote Config ($status)."
+    } finally { $guard.Dispose() }
 }
 
 function Close-Stack($State) {
@@ -182,6 +236,10 @@ function Update-StackLease($State, [switch]$ClaimVacant) {
 $owner = [Guid]::NewGuid().ToString('N')
 if ($Action -eq 'Check') {
     Test-OperatorAccess
+    return
+}
+if ($Action -in @('PublishCloudRun', 'RevokeCloudRun')) {
+    Update-CloudRunEndpoints
     return
 }
 if ($Action -eq 'Stop') {

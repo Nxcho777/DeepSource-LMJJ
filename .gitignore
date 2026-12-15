@@ -15,9 +15,13 @@ deepSource-pre-ev4-*.zip
 **/.gradle/
 .kotlin/
 *.apk
+*.aab
 *.zip
 *.p12
 *.pfx
+*.pem
+*.p8
+*.pk8
 *.key
 *.clixml
 *.db
@@ -32,4 +36,6 @@ firebase-debug.log
 .firebase/
 *firebase-adminsdk*.json
 service-account*.json
-/app/google-services.json
+application_default_credentials.json
+google-services.json
+cloud-run-endpoints.json

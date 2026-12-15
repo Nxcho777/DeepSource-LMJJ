@@ -2,17 +2,36 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('Init','Lease','Revoke')][string]$Action,
-    [string]$Project = 'deepsource-eft',
+    [Alias('Project')][string]$FirebaseProjectId = 'deepsource-eft',
     [string]$KeyDirectory = (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'DeepSource/endpoint-signing'),
-    [ValidateRange(5,120)][int]$Minutes = 60
+    [ValidateRange(5,120)][int]$Minutes = 60,
+    [string]$CloudRunEndpointsFile,
+    [string]$HostingProjectId
 )
 
 $ErrorActionPreference = 'Stop'
+if ([bool]$CloudRunEndpointsFile -ne [bool]$HostingProjectId) {
+    throw 'Indica -CloudRunEndpointsFile y -HostingProjectId juntos.'
+}
 $root = Split-Path -Parent $PSScriptRoot
 $directory = [IO.Path]::GetFullPath($KeyDirectory)
 $relative = [IO.Path]::GetRelativePath($root, $directory)
 if (!$relative.StartsWith('..\') -and ![IO.Path]::IsPathRooted($relative)) { throw 'Guarda la clave fuera del repositorio.' }
-if ($Project -notmatch '^[a-z][a-z0-9-]{4,28}[a-z0-9]$' -or $Project.StartsWith('demo-')) { throw 'Especifica el proyecto Firebase real.' }
+if ($FirebaseProjectId -cnotmatch '^[a-z][a-z0-9-]{4,28}[a-z0-9]$' -or $FirebaseProjectId.StartsWith('demo-')) { throw 'Especifica el proyecto Firebase real.' }
+$projects = $tasks = ''
+if ($CloudRunEndpointsFile) {
+    if ($Action -ne 'Lease') { throw 'La lista de Cloud Run se usa únicamente al emitir un lease.' }
+    Import-Module (Join-Path $PSScriptRoot 'CloudRunEndpoints.psm1')
+    $routes = Read-DeepSourceCloudRunEndpoints -Path $CloudRunEndpointsFile -FirebaseProjectId $FirebaseProjectId -HostingProjectId $HostingProjectId
+    $projects = $routes['projects_base_url']
+    $tasks = $routes['tasks_base_url']
+} elseif ($Action -eq 'Lease') {
+    $routes = & (Join-Path $PSScriptRoot 'Production.ps1') Routes | ConvertFrom-Json
+    $projects = [string]$routes.projects_base_url
+    $tasks = [string]$routes.tasks_base_url
+    $pattern = '\Ahttps://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.trycloudflare\.com/\z'
+    if ($projects -cnotmatch $pattern -or $tasks -cnotmatch $pattern -or $projects -ceq $tasks) { throw 'Los orígenes del túnel son inválidos.' }
+}
 $keyFile = Join-Path $directory 'private.clixml'
 $publicFile = Join-Path $directory 'public.txt'
 $key = [Security.Cryptography.ECDsa]::Create([Security.Cryptography.ECCurve+NamedCurves]::nistP256)
@@ -48,18 +67,10 @@ try {
         } finally { [Array]::Clear($bytes, 0, $bytes.Length) }
     } finally { $secret.Dispose() }
 
-    $projects = $tasks = ''
-    if ($Action -eq 'Lease') {
-        $routes = & (Join-Path $PSScriptRoot 'Production.ps1') Routes | ConvertFrom-Json
-        $projects = [string]$routes.projects_base_url
-        $tasks = [string]$routes.tasks_base_url
-        $pattern = '^https://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.trycloudflare\.com/$'
-        if ($projects -cnotmatch $pattern -or $tasks -cnotmatch $pattern -or $projects -eq $tasks) { throw 'Los orígenes del túnel son inválidos.' }
-    }
     $now = [DateTimeOffset]::UtcNow
     $issued = $now.ToUnixTimeMilliseconds().ToString([Globalization.CultureInfo]::InvariantCulture)
     $expires = $now.AddMinutes($Minutes).ToUnixTimeMilliseconds().ToString([Globalization.CultureInfo]::InvariantCulture)
-    $statement = @('deepsource-endpoints-v1', $Project, $issued, $expires, $projects, $tasks) -join "`n"
+    $statement = @('deepsource-endpoints-v1', $FirebaseProjectId, $issued, $expires, $projects, $tasks) -join "`n"
     $signature = $key.SignData([Text.Encoding]::UTF8.GetBytes($statement), [Security.Cryptography.HashAlgorithmName]::SHA256,
         [Security.Cryptography.DSASignatureFormat]::Rfc3279DerSequence)
     [ordered]@{
