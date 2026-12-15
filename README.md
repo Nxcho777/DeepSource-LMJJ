@@ -2,7 +2,7 @@
 
 DeepSource organiza proyectos y tareas y registra horas mediante la aplicación Android o su widget. La app usa Kotlin, Jetpack Compose y Room. Dos servicios Spring Boot aplican las reglas del catálogo, el historial y el avance sobre Cloud Firestore. Firebase Authentication gestiona la identidad y Spring Security controla las operaciones del API.
 
-La versión 1.2.0 usa el paquete `cl.duoc.deepsource` y `versionCode 3`. Desde el detalle de un proyecto se consultan y, con permisos, se gestionan sus tareas. Al crear un proyecto se pueden definir tareas iniciales o conservar la tarea «Trabajo general». El catálogo separa activos, completados y archivados. Los estados de carga mantienen visible la caché del usuario mientras se actualiza y muestran un esqueleto animado durante la carga inicial sin datos.
+La versión 1.3.0 usa el paquete `cl.duoc.deepsource` y `versionCode 4`. Desde el detalle de un proyecto se consultan y, con permisos, se gestionan sus tareas. Al crear un proyecto se pueden definir tareas iniciales o conservar la tarea «Trabajo general». El catálogo separa activos, completados y archivados. Los estados de carga mantienen visible la caché del usuario mientras se actualiza y muestran un esqueleto animado durante la carga inicial sin datos.
 
 ## Entorno local
 
