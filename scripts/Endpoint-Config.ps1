@@ -5,6 +5,7 @@ param(
     [Alias('Project')][string]$FirebaseProjectId = 'deepsource-eft',
     [string]$KeyDirectory = (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'DeepSource/endpoint-signing'),
     [ValidateRange(5,120)][int]$Minutes = 60,
+    [ValidateRange(1,365)][int]$CloudRunDays = 365,
     [string]$CloudRunEndpointsFile,
     [string]$HostingProjectId
 )
@@ -12,6 +13,12 @@ param(
 $ErrorActionPreference = 'Stop'
 if ([bool]$CloudRunEndpointsFile -ne [bool]$HostingProjectId) {
     throw 'Indica -CloudRunEndpointsFile y -HostingProjectId juntos.'
+}
+if ($PSBoundParameters.ContainsKey('CloudRunDays') -and !$CloudRunEndpointsFile) {
+    throw 'CloudRunDays solo se usa para el par autorizado de Cloud Run.'
+}
+if ($PSBoundParameters.ContainsKey('Minutes') -and $PSBoundParameters.ContainsKey('CloudRunDays')) {
+    throw 'Selecciona solo Minutes o CloudRunDays.'
 }
 $root = Split-Path -Parent $PSScriptRoot
 $directory = [IO.Path]::GetFullPath($KeyDirectory)
@@ -34,7 +41,11 @@ if ($CloudRunEndpointsFile) {
 }
 $keyFile = Join-Path $directory 'private.clixml'
 $publicFile = Join-Path $directory 'public.txt'
-$key = [Security.Cryptography.ECDsa]::Create([Security.Cryptography.ECCurve+NamedCurves]::nistP256)
+$key = if ($Action -eq 'Init') {
+    [Security.Cryptography.ECDsa]::Create([Security.Cryptography.ECCurve+NamedCurves]::nistP256)
+} else {
+    [Security.Cryptography.ECDsa]::Create()
+}
 try {
     if ($Action -eq 'Init') {
         if ((Test-Path -LiteralPath $keyFile) -or (Test-Path -LiteralPath $publicFile)) { throw 'La clave ya fue aprovisionada.' }
@@ -69,7 +80,12 @@ try {
 
     $now = [DateTimeOffset]::UtcNow
     $issued = $now.ToUnixTimeMilliseconds().ToString([Globalization.CultureInfo]::InvariantCulture)
-    $expires = $now.AddMinutes($Minutes).ToUnixTimeMilliseconds().ToString([Globalization.CultureInfo]::InvariantCulture)
+    $expiry = if ($CloudRunEndpointsFile -and !$PSBoundParameters.ContainsKey('Minutes')) {
+        $now.AddDays($CloudRunDays)
+    } else {
+        $now.AddMinutes($Minutes)
+    }
+    $expires = $expiry.ToUnixTimeMilliseconds().ToString([Globalization.CultureInfo]::InvariantCulture)
     $statement = @('deepsource-endpoints-v1', $FirebaseProjectId, $issued, $expires, $projects, $tasks) -join "`n"
     $signature = $key.SignData([Text.Encoding]::UTF8.GetBytes($statement), [Security.Cryptography.HashAlgorithmName]::SHA256,
         [Security.Cryptography.DSASignatureFormat]::Rfc3279DerSequence)

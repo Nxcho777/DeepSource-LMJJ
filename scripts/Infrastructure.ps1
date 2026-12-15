@@ -1,13 +1,14 @@
 #requires -Version 7.5
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('Start','Check','Stop','PublishCloudRun','RevokeCloudRun')][string]$Action,
+    [Parameter(Mandatory)][ValidateSet('Start','Check','Stop','StartBackup','StopBackup','PublishCloudRun','RevokeCloudRun')][string]$Action,
     [switch]$AuthorizeRemote,
     [Alias('FirebaseProjectId')][string]$Project = 'deepsource-eft',
     [string]$FirebaseConfig = (Join-Path (Split-Path -Parent $PSScriptRoot) 'app/google-services.json'),
     [string]$AdcDirectory = (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'DeepSource/gcloud'),
     [string]$KeyDirectory = (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'DeepSource/endpoint-signing'),
     [ValidateRange(5,120)][int]$LeaseMinutes = 60,
+    [ValidateRange(1,365)][int]$CloudRunDays = 365,
     [ValidateRange(30,600)][int]$QuickTunnelDelaySeconds = 30,
     [switch]$EnableFcm,
     [string]$CloudRunEndpointsFile,
@@ -16,10 +17,23 @@ param(
 
 $ErrorActionPreference = 'Stop'
 if ($Action -ne 'Check' -and !$AuthorizeRemote) { throw 'La acción requiere autorización explícita. Usa -AuthorizeRemote cuando corresponda.' }
-if (($Action -eq 'PublishCloudRun') -ne [bool]$CloudRunEndpointsFile) { throw 'Indica -CloudRunEndpointsFile únicamente con PublishCloudRun.' }
+if (($Action -in @('PublishCloudRun','StartBackup','StopBackup')) -ne [bool]$CloudRunEndpointsFile) {
+    throw 'Indica -CloudRunEndpointsFile con PublishCloudRun, StartBackup y StopBackup.'
+}
 if ([bool]$CloudRunEndpointsFile -ne [bool]$HostingProjectId) { throw 'Indica -CloudRunEndpointsFile y -HostingProjectId juntos.' }
+if ($PSBoundParameters.ContainsKey('CloudRunDays') -and $Action -notin @('PublishCloudRun','StopBackup')) {
+    throw 'CloudRunDays solo se usa con PublishCloudRun y StopBackup.'
+}
+if ($PSBoundParameters.ContainsKey('LeaseMinutes') -and $PSBoundParameters.ContainsKey('CloudRunDays')) {
+    throw 'Selecciona solo LeaseMinutes o CloudRunDays.'
+}
+$shortCloudRun = $PSBoundParameters.ContainsKey('LeaseMinutes') -and $Action -in @('PublishCloudRun','StopBackup')
 if ($Project -cnotmatch '^[a-z][a-z0-9-]{4,28}[a-z0-9]$' -or $Project.StartsWith('demo-')) { throw 'Proyecto Firebase real inválido.' }
 Import-Module (Join-Path $PSScriptRoot 'RemoteConfig.psm1') -Force
+if ($CloudRunEndpointsFile) {
+    Import-Module (Join-Path $PSScriptRoot 'CloudRunEndpoints.psm1')
+    $cloudRunPair = Read-DeepSourceCloudRunEndpoints -Path $CloudRunEndpointsFile -FirebaseProjectId $Project -HostingProjectId $HostingProjectId
+}
 $root = Split-Path -Parent $PSScriptRoot
 $runtime = Join-Path $root 'build/production'
 New-Item -ItemType Directory -Path $runtime -Force | Out-Null
@@ -119,7 +133,8 @@ function Test-OperatorAccess {
     'ADC de config-operator verificada. GET y PUT validate_only respondieron HTTP 200.'
 }
 
-function Publish-Endpoints($Values, $Owned, [switch]$ClaimVacant, [switch]$IfOwned, [switch]$Probe) {
+function Publish-Endpoints($Values, $Owned, [switch]$ClaimVacant, [switch]$VacantQuickTunnelOnly,
+                           [System.Collections.IDictionary]$ExpectedPair, [switch]$IfOwned, [switch]$Probe) {
     $token = Get-OperatorToken
     # The closure runs in the Remote Config module and needs its own copy of the URI.
     $requestUri = [uri]$remote
@@ -127,16 +142,22 @@ function Publish-Endpoints($Values, $Owned, [switch]$ClaimVacant, [switch]$IfOwn
         param($method, $etag, $body)
         Invoke-DeepSourceRemoteConfigRequest -Uri $requestUri -Token $token -Method $method -ETag $etag -Body $body
     }.GetNewClosure()
-    return Set-DeepSourceRemoteConfig -Request $request -Values $Values -OwnedLeases $Owned -ClaimVacant:$ClaimVacant -IfOwned:$IfOwned -Probe:$Probe
+    return Set-DeepSourceRemoteConfig -Request $request -Values $Values -OwnedLeases $Owned -ClaimVacant:$ClaimVacant `
+        -VacantQuickTunnelOnly:$VacantQuickTunnelOnly -ExpectedPair $ExpectedPair -IfOwned:$IfOwned -Probe:$Probe -RequireNewer
 }
 
 function New-EndpointValues([string]$Mode) {
-    $origin = @{}
-    if ($Mode -eq 'Lease' -and $CloudRunEndpointsFile) {
-        $origin.CloudRunEndpointsFile = $CloudRunEndpointsFile
-        $origin.HostingProjectId = $HostingProjectId
+    if ($Mode -eq 'CloudRun') {
+        $duration = if ($shortCloudRun) { @{ Minutes=$LeaseMinutes } } else { @{ CloudRunDays=$CloudRunDays } }
+        $json = & $signer Lease -FirebaseProjectId $Project -KeyDirectory $KeyDirectory @duration `
+            -CloudRunEndpointsFile $CloudRunEndpointsFile -HostingProjectId $HostingProjectId
+        $values = ConvertFrom-Json -InputObject $json -AsHashtable -DateKind String
+        if ($values.projects_base_url -cne $cloudRunPair.projects_base_url -or $values.tasks_base_url -cne $cloudRunPair.tasks_base_url) {
+            throw 'La lista de Cloud Run cambió durante la operación.'
+        }
+        return $values
     }
-    $json = & $signer $Mode -FirebaseProjectId $Project -KeyDirectory $KeyDirectory -Minutes $LeaseMinutes @origin
+    $json = & $signer $Mode -FirebaseProjectId $Project -KeyDirectory $KeyDirectory -Minutes $LeaseMinutes
     return ConvertFrom-Json -InputObject $json -AsHashtable -DateKind String
 }
 
@@ -157,42 +178,57 @@ function Save-CloudRunOwnership([string]$Path, [string[]]$Leases) {
     [IO.File]::Move($next, $Path, $true)
 }
 
+function Read-CloudRunOwnership {
+    $path = Join-Path $runtime "cloud-run-$Project.json"
+    if (Test-Path -LiteralPath $path) { Get-Content -LiteralPath $path -Raw | ConvertFrom-Json }
+}
+
+function Assert-NewerEndpoint($Values, [string[]]$Previous) {
+    $issued = [long]($Values.backend_endpoint_lease.Split('.')[0])
+    if ($Previous | Where-Object { [long]($_.Split('.')[0]) -ge $issued }) {
+        throw 'El reloj debe avanzar respecto a la última autorización guardada.'
+    }
+}
+
+function Publish-CloudRunLease([string[]]$BackupLeases = @(), [switch]$Revoke, [switch]$ClaimVacant) {
+    $ownership = Join-Path $runtime "cloud-run-$Project.json"
+    $owned = @(Read-CloudRunOwnership)
+    if ($Revoke -and !$owned.Count) { throw 'No se conoce ninguna autorización de Cloud Run de este publicador.' }
+    $mode = if ($Revoke) { 'Revoke' } else { 'CloudRun' }
+    $values = New-EndpointValues $mode
+    $lease = $values.backend_endpoint_lease
+    $accepted = $owned + $BackupLeases
+    Assert-NewerEndpoint $values $accepted
+    if (!$Revoke) { Test-CloudRunOrigins $values }
+
+    # Retain a candidate before PUT in case a network error hides a successful write.
+    Save-CloudRunOwnership $ownership ($owned + $lease)
+    $status = Publish-Endpoints $values $accepted -ClaimVacant:$ClaimVacant -IfOwned:$Revoke
+    $confirmed = if ($status -eq 'NotOwned') { $owned } else { @($lease) }
+    Save-CloudRunOwnership $ownership $confirmed
+    Write-Host "Resultado de Cloud Run en Remote Config ($status)."
+}
+
 function Update-CloudRunEndpoints {
     $guard = Open-SupervisorLock
     try {
         if (Read-SupervisorState) { throw 'Detén primero el supervisor de Cloudflare con Stop.' }
-        $ownership = Join-Path $runtime "cloud-run-$Project.json"
-        $owned = @(if (Test-Path -LiteralPath $ownership) {
-            Get-Content -LiteralPath $ownership -Raw | ConvertFrom-Json
-        })
         $leasing = $Action -eq 'PublishCloudRun'
-        if (!$leasing -and !$owned.Count) { throw 'No se conoce ninguna autorización de Cloud Run de este publicador.' }
-        $mode = if ($leasing) { 'Lease' } else { 'Revoke' }
-        $values = New-EndpointValues $mode
-        $lease = $values.backend_endpoint_lease
-        $issued = [long]($lease.Split('.')[0])
-        if ($owned | Where-Object { [long]($_.Split('.')[0]) -ge $issued }) {
-            throw 'El reloj debe avanzar respecto a la última autorización de Cloud Run.'
-        }
-        if ($leasing) { Test-CloudRunOrigins $values }
-
-        # Retain a candidate before PUT in case a network error hides a successful write.
-        Save-CloudRunOwnership $ownership ($owned + $lease)
-        $status = Publish-Endpoints $values $owned -ClaimVacant:$leasing -IfOwned:(!$leasing)
-        $confirmed = if ($status -eq 'NotOwned') { $owned } else { @($lease) }
-        Save-CloudRunOwnership $ownership $confirmed
-        Write-Host "Resultado de Cloud Run en Remote Config ($status)."
+        Publish-CloudRunLease -Revoke:(!$leasing) -ClaimVacant:$leasing
     } finally { $guard.Dispose() }
 }
 
-function Close-Stack($State) {
+function Close-Stack($State, [switch]$CloudRunRestored) {
     if ($State) {
         if ($State.project -cne $Project) { throw 'El supervisor guardado pertenece a otro proyecto.' }
+        if ($State.backup -and @($State.owned).Count -and !$CloudRunRestored) {
+            throw 'Usa StopBackup para restaurar Cloud Run antes de detener este respaldo.'
+        }
         $State.running = $false
         Save-SupervisorState $State
     }
     try {
-        if ($State -and @($State.owned).Count) {
+        if (!$CloudRunRestored -and $State -and @($State.owned).Count) {
             $status = Publish-Endpoints (New-EndpointValues 'Revoke') @($State.owned) -IfOwned
             if ($status -eq 'NotOwned') { Write-Host 'Remote Config ya no contiene una autorización de esta sesión.' }
             else { Write-Host 'Autorización de direcciones revocada.' }
@@ -218,19 +254,64 @@ function Start-Stack {
     $null = & $production Quick -QuickTunnelDelaySeconds $QuickTunnelDelaySeconds -SupervisorOwner $owner
 }
 
-function Update-StackLease($State, [switch]$ClaimVacant) {
+function Update-StackLease($State, [switch]$ClaimVacant, [string[]]$CloudRunLeases = @()) {
     Assert-StackNotCancelled
     $values = New-EndpointValues 'Lease'
     Assert-StackNotCancelled
     $ownedBeforeWrite = @($State.owned)
+    $accepted = $ownedBeforeWrite + $CloudRunLeases
+    Assert-NewerEndpoint $values $accepted
     $State.owned = $ownedBeforeWrite + @($values.backend_endpoint_lease)
     Save-SupervisorState $State
-    $status = Publish-Endpoints $values $ownedBeforeWrite -ClaimVacant:$ClaimVacant
+    $expected = if ($CloudRunLeases.Count) { $cloudRunPair }
+    $status = Publish-Endpoints $values $accepted -ClaimVacant:$ClaimVacant -VacantQuickTunnelOnly -ExpectedPair $expected
     $State.owned = @($values.backend_endpoint_lease)
     $fields = $values.backend_endpoint_lease.Split('.')
     $State.renewAt = [long]$fields[0] + ([long]$fields[1] - [long]$fields[0]) / 2
     Save-SupervisorState $State
     Write-Host "Remote Config confirmó el par de direcciones ($status)."
+}
+
+function Start-StackSession([switch]$Backup) {
+    $state = Read-SupervisorState
+    if (Test-SupervisorProcess $state) { throw 'DeepSource ya tiene un supervisor activo.' }
+    if ($state) { Close-Stack $state }
+    if (@(& $production Status).Count) { throw 'Ya hay procesos DeepSource en ejecución. Detén la instancia antes de iniciar otra.' }
+    $previous = @()
+    $expected = $null
+    if ($Backup) {
+        $previous = @(Read-CloudRunOwnership)
+        if (!$previous.Count) { throw 'Falta el registro local de propiedad de Cloud Run. Revisa el corte inicial.' }
+        $expected = $cloudRunPair
+    }
+    $null = Publish-Endpoints (New-EndpointValues 'Revoke') $previous -ClaimVacant:(!$Backup) `
+        -VacantQuickTunnelOnly -ExpectedPair $expected -Probe
+    $state = @{
+        owner=$owner; project=$Project; running=$true; pid=$PID; owned=@(); renewAt=0; backup=$Backup.IsPresent
+        started=[string](Get-Process -Id $PID).StartTime.ToUniversalTime().Ticks
+    }
+    if ($Backup) {
+        $state.primaryProjects = $expected.projects_base_url
+        $state.primaryTasks = $expected.tasks_base_url
+    }
+    Save-SupervisorState $state
+    Start-Stack
+    Update-StackLease $state -ClaimVacant:(!$Backup) -CloudRunLeases $previous
+}
+
+function Stop-BackupSession {
+    $state = Read-SupervisorState
+    if (!$state) {
+        $null = Publish-Endpoints (New-EndpointValues 'Revoke') @(Read-CloudRunOwnership) -ExpectedPair $cloudRunPair -Probe
+        Write-Host 'Cloud Run ya es el destino confirmado. No hay un respaldo gestionado activo.'
+        return
+    }
+    if (!$state.backup -or $state.project -cne $Project -or
+        $state.primaryProjects -cne $cloudRunPair.projects_base_url -or $state.primaryTasks -cne $cloudRunPair.tasks_base_url) {
+        throw 'La sesión guardada no corresponde a este respaldo de Cloud Run.'
+    }
+    Publish-CloudRunLease -BackupLeases @($state.owned)
+    Close-Stack $state -CloudRunRestored
 }
 
 $owner = [Guid]::NewGuid().ToString('N')
@@ -242,9 +323,15 @@ if ($Action -in @('PublishCloudRun', 'RevokeCloudRun')) {
     Update-CloudRunEndpoints
     return
 }
+if ($Action -eq 'StopBackup') {
+    $guard = Open-SupervisorLock
+    try { Stop-BackupSession } finally { $guard.Dispose() }
+    return
+}
 if ($Action -eq 'Stop') {
     # Signal the owner before obtaining its lock so a long provisioning wait can end promptly.
     $stopping = Read-SupervisorState
+    if ($stopping.backup) { throw 'Usa StopBackup para restaurar Cloud Run antes de detener este respaldo.' }
     $cancelPath = $null
     if ($stopping -and $stopping.project -ceq $Project -and $stopping.owner -cmatch '^[a-f0-9]{32}$' -and (Test-SupervisorProcess $stopping)) {
         $cancelPath = Join-Path $runtime "cancel-$($stopping.owner)"
@@ -267,18 +354,7 @@ if ($Action -eq 'Stop') {
 try {
     $guard = Open-SupervisorLock
     try {
-        $state = Read-SupervisorState
-        if (Test-SupervisorProcess $state) { throw 'DeepSource ya tiene un supervisor activo.' }
-        if ($state) { Close-Stack $state }
-        if (@(& $production Status).Count) { throw 'Ya hay procesos DeepSource en ejecución. Detén la instancia antes de iniciar otra.' }
-        $null = Publish-Endpoints (New-EndpointValues 'Revoke') @() -ClaimVacant -Probe
-        $state = @{
-            owner=$owner; project=$Project; running=$true; pid=$PID; owned=@(); renewAt=0
-            started=[string](Get-Process -Id $PID).StartTime.ToUniversalTime().Ticks
-        }
-        Save-SupervisorState $state
-        Start-Stack
-        Update-StackLease $state -ClaimVacant
+        Start-StackSession -Backup:($Action -eq 'StartBackup')
     } finally { $guard.Dispose() }
 
     $unhealthy = $false
@@ -318,6 +394,12 @@ try {
     $guard = Open-SupervisorLock
     try {
         $state = Read-SupervisorState
-        if ($state -and $state.running -and $state.owner -ceq $owner) { Close-Stack $state }
+        if ($state -and $state.running -and $state.owner -ceq $owner) {
+            if ($state.backup -and @($state.owned).Count) {
+                Write-Warning 'Respaldo pendiente de cierre. Usa StopBackup para confirmar Cloud Run y detener los túneles.'
+            } else {
+                Close-Stack $state
+            }
+        }
     } finally { $guard.Dispose() }
 }

@@ -48,7 +48,7 @@ Ejecuta `./scripts/Infrastructure.ps1 Check` para verificar la ADC de operador, 
 
 ## Arranque, operación y detención
 
-Para activar el respaldo desde Cloud Run, [revoca primero el lease propio de Cloud Run](docs/CLOUD_RUN.md#destinos-firmados-y-respaldo). El supervisor administra exclusivamente los Quick Tunnels y sus autorizaciones.
+El respaldo usa la clave, las ADC, los JAR y el [archivo de destinos de Cloud Run](docs/CLOUD_RUN.md#destinos-firmados-y-respaldo) en `build/cloud-run/plan/cloud-run-endpoints.json`. Conserva el registro de publicación de Cloud Run en `build/production`. Ambos BAT se ejecutan en el mismo perfil Windows. El inicio requiere que el par actual de Remote Config corresponda al par exacto de Cloud Run registrado por ese publicador.
 
 Compila los servicios desde la raíz. Se generan `backend/projects/build/libs/projects.jar` y `backend/tasks/build/libs/tasks.jar`.
 
@@ -68,25 +68,25 @@ if ($android.Count -ne 1) { throw 'Se esperaba una app Android cl.duoc.deepsourc
 .\scripts\Production.ps1 Check
 ```
 
-Este arranque sirve para verificar los orígenes locales. El APK release consume direcciones HTTPS firmadas. Cuando se autorice la publicación, detén el arranque local con `./scripts/Production.ps1 Stop` y usa el supervisor desde una terminal dedicada. El supervisor obtiene el App ID de `app/google-services.json` y admite una ubicación distinta con `-FirebaseConfig`.
+Cuando se autorice el relevo, detén cualquier arranque local de prueba con `./scripts/Production.ps1 Stop` y ejecuta el BAT de inicio en una terminal dedicada.
 
 ```powershell
-.\scripts\Infrastructure.ps1 Start -AuthorizeRemote
+.\scripts\Start-CloudflareBackup.bat
 ```
 
-El comando lee Remote Config con la identidad de operador, comprueba que puede reclamar la configuración y verifica el acceso a Firestore de las dos ADC. Arranca Projects en `127.0.0.1:8081` y Tasks en `127.0.0.1:8082`, y verifica autenticación y auditoría en loopback. Luego abre los Quick Tunnels, comprueba por HTTPS el `401` y la identidad de cada origen, firma el par y publica `projects_base_url`, `tasks_base_url` y `backend_endpoint_lease` en un único `PUT`. Lee la plantilla completa y publica con `If-Match` y el ETag exacto. Si hay un conflicto, vuelve a leer y conserva los cambios ajenos. Los tres parámetros de enrutamiento se publican sin condiciones, conservando su grupo y descripción si ya existían. [ETags en Remote Config](https://firebase.google.com/docs/remote-config/automate-rc#etag_usage_and_forced_updates)
+El inicio comprueba la propiedad de Cloud Run sin revocarlo. Arranca los JAR en loopback, abre los túneles y sondea ambos por HTTPS. Solo entonces sustituye el par por una firma más reciente en un único PUT con ETag. Si cambia el par vigente durante el arranque, el supervisor se niega a tomar una autorización ajena. Tras el traspaso, la renovación solo acepta las autorizaciones de esa sesión. [ETags en Remote Config](https://firebase.google.com/docs/remote-config/automate-rc#etag_usage_and_forced_updates)
 
 Mantén abierta la terminal del supervisor. Por defecto, las autorizaciones duran 60 minutos y se renuevan a mitad de su vigencia. `-LeaseMinutes` admite de 5 a 120 minutos. `-EnableFcm` activa la mensajería. App Check sigue en `observe`. El supervisor evita procesos duplicados, comprueba orígenes y conectores cada 15 segundos y reinicia el conjunto si pierde un proceso o acumula dos fallos de salud. Al volver a conectarse, valida y publica el nuevo par. Los logs locales quedan en `build/production`. Cada microservicio conserva sus límites por UID y dirección de origen. [Controles del servidor](docs/seguridad.md)
 
 Quick Tunnels sirve para pruebas y demostraciones. Cloudflare asigna un nombre público temporal por conector, aplica un límite de 200 solicitudes simultáneas por túnel y no ofrece garantías de disponibilidad. El nombre cambia al reiniciar. Firebase Remote Config recibe las actualizaciones directamente de Firebase en la app. Su canal en tiempo real es independiente de los túneles. [Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) · [Remote Config en tiempo real](https://firebase.google.com/docs/remote-config/android/get-started)
 
-Detén desde otra terminal cuando corresponda revocar la publicación. El comando firma la revocación de la sesión, la publica si el par vigente pertenece a esa sesión y cierra únicamente los procesos de DeepSource registrados por PID y hora de inicio. Si Firebase no confirma la revocación, los procesos igual se detienen y el estado se conserva para reintentar `Stop` cuando vuelva la conexión.
+Para volver a Cloud Run, ejecuta el BAT de detención desde otra terminal. Se comprueban ambos servicios, se emite una autorización nueva y se confirma por lectura antes de terminar los túneles y los JAR. Si falla la sonda o la confirmación, se conserva el respaldo para reintentar. Mantén abierta la terminal de inicio hasta que la detención confirme el retorno. Si se interrumpió el supervisor después de publicar, repite el BAT de detención desde el mismo perfil para recuperar el estado.
 
 ```powershell
-.\scripts\Infrastructure.ps1 Stop -AuthorizeRemote
+.\scripts\Stop-CloudflareBackup.bat
 ```
 
-Para verificar la lógica de publicación sin red, ejecuta `./scripts/Test-RemoteConfig.ps1`. Para revisar los servicios localmente, ejecuta `./scripts/Production.ps1 Check` mientras el supervisor está activo.
+Para una instalación exclusiva de Cloudflare, `Infrastructure.ps1 Start -AuthorizeRemote` conserva su operación por separado y exige un par vacío o de Quick Tunnels vencidos. `Stop -AuthorizeRemote` revoca esa sesión. Para verificar los traspasos y la publicación simulada, ejecuta `./scripts/Test-CloudRunEndpoints.ps1` y `./scripts/Test-RemoteConfig.ps1`.
 
 El APK valida ambas URL HTTPS canónicas y la firma ECDSA, comprueba caducidad y rechaza retrocesos respecto a una versión verificada. Durante la ejecución, limita la vigencia con el reloj monotónico. Persiste el vencimiento observado para impedir que el mismo par vuelva a aceptarse tras un reinicio con el reloj atrasado. Retrofit resuelve la ruta actual antes de pedir los tokens y vuelve a comprobarla antes del envío. Los clientes autenticados rechazan redirecciones. Spring identifica sus respuestas con `X-DeepSource-Service`. Si falta esa cabecera o corresponde al otro servicio, la app trata la respuesta como un error de conexión. Así, un `404` del intermediario conserva las horas pendientes. Room y la cola de sincronización siguen disponibles sin un par de endpoints utilizable. Cuando la app intenta conectarse y carece de un par vigente, puede volver a consultar Remote Config como máximo una vez cada cinco minutos, además de escuchar las actualizaciones en tiempo real.
 

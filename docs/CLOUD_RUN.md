@@ -1,6 +1,6 @@
 # Aprovisionamiento de DeepSource en Cloud Run
 
-Projects y Tasks están desplegados como servicios independientes en Santiago (`southamerica-west1`). Según la validación del operador, la APK firmada conecta con ambos. El despliegue activo no se consultó durante esta auditoría. FCM está habilitado y su recepción sigue por probar. La renovación de destinos es manual. [Cloudflare](../RELEASE.md#arranque-operación-y-detención) sirve de respaldo y la [auditoría inicial](CLOUD_RUN_AUDIT.md) conserva la matriz EFT.
+Projects y Tasks están desplegados como servicios independientes en Santiago (`southamerica-west1`). Según la validación del operador, la APK firmada conecta con ambos. FCM está habilitado y su recepción sigue por probar. El par exacto de Cloud Run puede firmarse por hasta 365 días en la APK actualizada. [Cloudflare](../RELEASE.md#arranque-operación-y-detención) sirve de respaldo y la [auditoría inicial](CLOUD_RUN_AUDIT.md) conserva la matriz EFT.
 
 ## Límite entre proyectos
 
@@ -16,7 +16,7 @@ Para repetir el aprovisionamiento, comprueba las políticas IAM efectivas, APIs 
 - **Santiago.** Ejecutar ambos servicios junto a Firestore y Artifact Registry evita el trayecto habitual entre regiones y acerca la entrada a los usuarios en Chile. Santiago es Tier 2. El ahorro de cómputo de una región Tier 1 tiene poco peso en este piloto y dejaría el backend lejos de la base actual. Falta medir latencia real. En el piloto compara desde una red chilena la primera llamada tras escalar a cero y las llamadas calientes, tanto al `401` de Spring como al CRUD autenticado. Registra tiempo al primer byte, latencia del CRUD y errores. [Regiones Cloud Run](https://docs.cloud.google.com/run/docs/locations) · [Ubicación y latencia de Firestore](https://docs.cloud.google.com/firestore/native/docs/real-time_queries_at_scale)
 - **Servicios.** La medición conservada en el archivo local `build/DeepSource-HTTP-eft-85d5e54.txt` proyecta unas 1.500 llamadas REST al mes entre ambos servicios. FCM se envía desde un ejecutor Java después de responder. El plan habilita CPU fuera de las solicitudes mediante facturación por instancia, mínimo cero y máximo uno por servicio y revisión. El nivel gratuito mensual compartido por cuenta equivale a 240.000 vCPU-s y 450.000 GiB-s a precio de referencia. Con 1 vCPU y 1 GiB por instancia, 240.000 vCPU-s equivalen a unas 66,7 horas-instancia de referencia entre ambos servicios. Las 16 sesiones mensuales de 10 minutos de esa estimación sumarían unas 13,3 horas-instancia si ambos servicios estuvieran activos durante cada sesión y siguieran 15 minutos en espera, antes de incluir solicitudes fuera de sesión. Mide el tiempo real del piloto y el uso del resto de la cuenta. Los sondeos y sincronizaciones dispersos pueden mantener instancias vivas. Revisa la salida a internet desde Santiago y posibles excesos temporales del máximo. [Precios Cloud Run](https://cloud.google.com/run/pricing) · [CPU en segundo plano](https://docs.cloud.google.com/run/docs/configuring/billing-settings) · [Escalado máximo](https://docs.cloud.google.com/run/docs/configuring/max-instances)
 - **Datos y artefactos.** Firestore Standard ofrece una base elegible por proyecto con 1 GiB, 50.000 lecturas diarias, 20.000 escrituras y 20.000 borrados diarios. Las llamadas REST al backend y las operaciones Firestore se contabilizan por separado. Artifact Registry ofrece 0,5 GiB-mes por cuenta y cobra aproximadamente USD 0,10 por GiB-mes adicional. Las dos imágenes sumaron 164,7 MiB de capas OCI únicas en local. Confirma el uso real del registro y el cupo compartido antes de estimar el saldo. Conserva las versiones activas y la última apta para reversión. [Firestore](https://docs.cloud.google.com/firestore/quotas#free-quota) · [Artifact Registry](https://cloud.google.com/artifact-registry/pricing)
-- **Facturación.** Vigila consumo y crédito del alojamiento, además del presupuesto de USD 1. La prueba termina al agotar el crédito o vencer el plazo. Si no se autoriza una cuenta de pago, los recursos de alojamiento se detienen. Las alertas ordinarias no limitan el gasto. Mantén el publicador local durante el piloto si el objetivo es USD 0 estricto. [Prueba gratuita](https://docs.cloud.google.com/free/docs/free-cloud-features) · [Presupuestos](https://docs.cloud.google.com/billing/docs/how-to/budgets)
+- **Facturación.** Vigila consumo y crédito del alojamiento, además del presupuesto de USD 1. La prueba termina al agotar el crédito o vencer el plazo. Si no se autoriza una cuenta de pago, los recursos de alojamiento se detienen. Las alertas ordinarias no limitan el gasto. Las firmas de hasta 365 días usan el publicador local existente, fuera del camino de cada solicitud. [Prueba gratuita](https://docs.cloud.google.com/free/docs/free-cloud-features) · [Presupuestos](https://docs.cloud.google.com/billing/docs/how-to/budgets)
 
 ## Imágenes y pruebas locales
 
@@ -175,13 +175,20 @@ foreach ($service in 'projects','tasks') {
 ```
 
 - Verifica URL, revisión con 100 % del tráfico, digest, identidad y anotaciones. Comprueba `401` sin token con el `X-DeepSource-Service` correspondiente y sin redirecciones. Con una cuenta de prueba autorizada, verifica Auth, CRUD e índice. Con un dispositivo registrado en `deepsource-eft`, comprueba una asignación de Projects y un cambio de catálogo de Tasks que disparen FCM. Confirma recepción tras la respuesta y revisa errores IAM, API o de proyecto emisor. Mantén el par anterior hasta aprobar ambos servicios. [Aceptación de release](../RELEASE.md#distribución-y-comprobación)
-- Si falla una revisión y existe una anterior verificada, ejecuta `gcloud.cmd run services update-traffic deepsource-<servicio> --to-revisions=<revision-anterior>=100 --region=$region --project=$hostingProject`. La URL del servicio se conserva. Si falla la primera salida o la URL, revoca o reemplaza la autorización con una firma más reciente y activa Cloudflare según la sección siguiente. Revertir tráfico no revierte datos Firestore. Conserva la evidencia del incidente y los digests activos. [Reversión de tráfico](https://docs.cloud.google.com/run/docs/rollouts-rollbacks-traffic-migration)
+- Si falla una revisión y existe una anterior verificada, ejecuta `gcloud.cmd run services update-traffic deepsource-<servicio> --to-revisions=<revision-anterior>=100 --region=$region --project=$hostingProject`. La URL del servicio se conserva. Si falla la salida a Cloud Run, activa Cloudflare con el BAT de inicio. El reemplazo firmado se publica después de comprobar los dos túneles. Revertir tráfico no revierte datos Firestore. Conserva la evidencia del incidente y los digests activos. [Reversión de tráfico](https://docs.cloud.google.com/run/docs/rollouts-rollbacks-traffic-migration)
 
 ## Destinos firmados y respaldo
 
-Usa el número de alojamiento leído en el paso 1 y confirma que las URL coinciden con las revisiones desplegadas. Guarda el archivo local con las URL HTTPS deterministas por servicio. [URL de servicio en Cloud Run](https://docs.cloud.google.com/run/docs/triggering/https-request)
+Confirma que las URL deterministas coinciden con los servicios desplegados. Puedes reutilizar el JSON validado que se usó para compilar la APK y copiarlo a `build/cloud-run/plan/cloud-run-endpoints.json`. Si necesitas recrearlo, ejecuta desde la raíz. [URL de servicio en Cloud Run](https://docs.cloud.google.com/run/docs/triggering/https-request)
 
 ```powershell
+$firebaseProject = 'deepsource-eft'
+$hostingProject = 'project-88cc9b2f-c548-4b0d-b2b'
+$region = 'southamerica-west1'
+$hostingNumber = gcloud.cmd projects describe $hostingProject --format='value(projectNumber)'
+if ($LASTEXITCODE -or $hostingNumber -notmatch '^[1-9][0-9]+$') { throw 'No se pudo confirmar el número del alojamiento.' }
+$dir = 'build/cloud-run/plan'
+New-Item -ItemType Directory -Path $dir -Force | Out-Null
 $endpointFile = "$dir/cloud-run-endpoints.json"
 $projectsUrl = "https://deepsource-projects-$hostingNumber.$region.run.app/"
 $tasksUrl = "https://deepsource-tasks-$hostingNumber.$region.run.app/"
@@ -194,86 +201,26 @@ $tasksUrl = "https://deepsource-tasks-$hostingNumber.$region.run.app/"
 } | ConvertTo-Json | Set-Content -LiteralPath $endpointFile
 ```
 
-En la [receta de release](../RELEASE.md#firma-y-artefactos), añade `-HostingProjectId $hostingProject -CloudRunEndpointsFile $endpointFile`. La lista limita cada servicio a su URL determinista y el APK autoriza el par exacto. Un cambio de hosts autorizados requiere otro release. El mismo APK puede alternar con un par válido de Quick Tunnels. La firma y Remote Config identifican `deepsource-eft` y `debug` conserva Emulator Suite.
+El par exacto de Cloud Run usa ECDSA P-256 y conserva el formato de firma y los tres parámetros de Remote Config. La APK acepta hasta 365 días para ese par y hasta 120 minutos para Quick Tunnels o una revocación. Cambiar el par autorizado o la clave pública requiere otro APK. Emulator Suite conserva sus destinos propios.
 
-Para el corte, usa el operador y la clave de [RELEASE.md](../RELEASE.md#aprovisionamiento-del-operador). El publicador verifica HTTPS sin redirecciones y exige el `401` con la cabecera correcta. Usa el ETag exacto y solo reclama un par vacío o vencido, o renueva el suyo. [Concurrencia en Remote Config](https://firebase.google.com/docs/remote-config/automate-rc#etag_usage_and_forced_updates)
+### Corte definitivo
+
+1. Genera y conserva `build/cloud-run/plan/cloud-run-endpoints.json` con el bloque anterior. Usa el mismo par para compilación, publicación y respaldo. Compila la APK con el certificado y la clave pública de destinos existentes, según [Firma y artefactos](../RELEASE.md#firma-y-artefactos). Conserva una copia de la APK anterior y verifica el certificado con el script de release.
+2. Mantén el lease actual o publícalo con `-LeaseMinutes 120` durante la actualización si aún quedan APK anteriores. Instala la nueva APK y valida ambas rutas, roles y sincronización con una firma corta. Si debes volver desde Cloudflare mientras conviven APK, invoca `StopBackup` con el mismo JSON e IDs y agrega `-LeaseMinutes 120`. El BAT de detención restaura por 365 días y se usa a partir del corte definitivo. Las APK anteriores rechazan ese lease.
+3. Con todos los clientes actualizados, ambos servicios comprobados y sin un supervisor heredado activo, ejecuta este comando desde la raíz en el perfil que custodia la clave y la ADC de operador.
 
 ```powershell
-./scripts/Infrastructure.ps1 Stop -AuthorizeRemote -FirebaseProjectId $firebaseProject
+$firebaseProject = 'deepsource-eft'
+$hostingProject = 'project-88cc9b2f-c548-4b0d-b2b'
+$endpointFile = 'build/cloud-run/plan/cloud-run-endpoints.json'
 ./scripts/Infrastructure.ps1 PublishCloudRun -AuthorizeRemote -FirebaseProjectId $firebaseProject `
-    -HostingProjectId $hostingProject -CloudRunEndpointsFile $endpointFile -LeaseMinutes 120
+    -HostingProjectId $hostingProject -CloudRunEndpointsFile $endpointFile -CloudRunDays 365
 ```
 
-Repite `PublishCloudRun` antes del vencimiento y conserva `build/production/cloud-run-deepsource-eft.json`. Si nadie renueva, la APK deja de usar el par vencido aunque Cloud Run siga activo. Para retornar al respaldo, ejecuta `./scripts/Infrastructure.ps1 RevokeCloudRun -AuthorizeRemote -FirebaseProjectId $firebaseProject` y arranca [Cloudflare](../RELEASE.md#arranque-operación-y-detención). Para generar la firma sin publicación usa `./scripts/Endpoint-Config.ps1 Lease -FirebaseProjectId $firebaseProject -HostingProjectId $hostingProject -CloudRunEndpointsFile $endpointFile`. Las pruebas locales de endpoints y Remote Config usan transportes simulados.
+El publicador exige HTTPS sin redirecciones y el `401` con identidad esperada antes del PUT. Solo renueva un par propio o reclama un par vacío o vencido. Confirma la escritura por lectura y conserva `build/production/cloud-run-deepsource-eft.json`. Vuelve a emitir antes del vencimiento o para acortar la vigencia. Si hay que regresar a APK anteriores, emite un lease nuevo con `-LeaseMinutes 120` en lugar de `-CloudRunDays 365`.
 
-### Propuesta pendiente de renovación desatendida
+Para revocar de forma explícita ejecuta `./scripts/Infrastructure.ps1 RevokeCloudRun -AuthorizeRemote -FirebaseProjectId $firebaseProject`. La revocación usa una firma nueva para ambos destinos vacíos. La app conserva la última emisión verificada, incluso si una revocación válida llega después de vencer. Un cliente que nunca vio el reemplazo aún puede aceptar un lease original vigente si se le vuelve a presentar. Conserva la protección de la clave y evita restaurar plantillas históricas. [Concurrencia en Remote Config](https://firebase.google.com/docs/remote-config/automate-rc#etag_usage_and_forced_updates)
 
-Los comandos de esta sección describen una propuesta futura. La operación actual usa la renovación manual de la sección anterior.
+### Respaldo y vuelta a Cloud Run
 
-La ruta gestionada requiere una **imagen de publicador separada**, aún pendiente de implementación y validación autorizadas. Los microservicios, el protocolo Android y los tres parámetros de Remote Config se conservan. El APK de corte lleva la clave pública P-256 del firmante gestionado. La clave privada permanece en Cloud KMS y ninguna cuenta de servicio requiere claves JSON. Usa el mismo firmante gestionado para Cloud Run y Cloudflare porque el APK confía en una sola clave de destinos. El firmante DPAPI sigue siendo válido para el release que se haya firmado con su clave pública. [Algoritmos KMS](https://docs.cloud.google.com/kms/docs/algorithms) · [Validación de firmas](https://docs.cloud.google.com/kms/docs/create-validate-signatures)
-
-El publicador debe comprobar cada origen HTTPS sin redirecciones y el `401` con cabecera correcta. En modo `renew` publica solo el par principal configurado y deja intacto cualquier par Cloudflare, incluso vencido, hasta que un operador haga la transición. El modo manual `fallback` publica una pareja válida de Quick Tunnels, `primary` devuelve el tráfico al par principal y `revoke` firma ambos destinos vacíos. Obtiene la plantilla cliente y su ETag, verifica firma y propiedad antes de sustituir un par vigente y genera una emisión posterior a la del último lease. Para el primer corte con otra clave, exige ambos destinos vacíos tras una revocación confirmada del publicador anterior. Conserva los demás parámetros, usa `If-Match` con el ETag exacto y vuelve a leer después del `PUT`. Ante una carrera o respuesta ambigua, confirma antes de repetir.
-
-Cada lease firma `deepsource-endpoints-v1`, ID de Firebase, emisión y expiración UTC en milisegundos, URL Projects y URL Tasks, en ese orden unidos por LF. Envía SHA-256 del texto UTF-8 a `asymmetricSign` y escribe `backend_endpoint_lease` como `emisión.expiración.firma`, con la firma DER en Base64. Los leases duran 120 minutos y se renuevan cada hora. Toda reversión emite una autorización nueva. [ETag de Remote Config](https://firebase.google.com/docs/remote-config/automate-rc#etag_usage_and_forced_updates) · [API de firma](https://docs.cloud.google.com/kms/docs/reference/rest/v1/projects.locations.keyRings.cryptoKeys.cryptoKeyVersions/asymmetricSign)
-
-**Costo del publicador.** Un mes de 30 días implica hasta 720 ejecuciones horarias y aproximadamente 43.200 vCPU-s y 21.600 GiB-s con 1 vCPU, 512 MiB y un minuto facturable por ejecución. El Job se factura por instancia, con un minuto mínimo, y su costo puede quedar cubierto por las franquicias disponibles. Scheduler concede hasta tres trabajos gratuitos por cuenta y cobra USD 0,10 por trabajo-mes adicional, incluso pausado. Una versión software de Cloud KMS cuesta alrededor de USD 0,06/mes, más unos USD 0,0022 por 720 firmas a tarifa de USD 0,03 por 10.000. Presupuesta USD 0,06–0,07/mes para la clave y las firmas antes de otros posibles cargos. Con 24 publicaciones al día, las 300 versiones retenidas de Remote Config cubren aproximadamente 12,5 días con esta cadencia. Conserva una copia revisada de la plantilla antes del piloto para referencia, y emite un lease nuevo en una reversión. [Precios del Job](https://cloud.google.com/run/pricing) · [Scheduler](https://cloud.google.com/scheduler/pricing) · [Cloud KMS](https://cloud.google.com/kms/pricing) · [Retención de Remote Config](https://firebase.google.com/docs/remote-config/templates#version_limits_and_retention)
-
-**Aprovisionamiento posterior, solo tras aceptar el costo y validar la imagen.** Los nombres y variables siguientes son el contrato de la imagen pendiente. `$publisherImage` debe ser su referencia por digest. `$projectsUrl` y `$tasksUrl` son las URL exactas del archivo de operación, con `/` final. Separa el invocador programado del publicador. Publica la imagen en el mismo repositorio para limitar almacenamiento. [IAM de KMS](https://docs.cloud.google.com/iam/docs/roles-permissions/cloudkms) · [Programar un Job](https://docs.cloud.google.com/run/docs/execute/jobs-on-schedule)
-
-```powershell
-$ring = 'deepsource-routing'
-$key = 'endpoint-lease'
-$job = 'deepsource-endpoint-lease'
-$schedule = 'deepsource-endpoint-renewal'
-$schedulerRegion = 'southamerica-east1'
-$writer = "deepsource-lease-writer@$hostingProject.iam.gserviceaccount.com"
-$trigger = "deepsource-lease-trigger@$hostingProject.iam.gserviceaccount.com"
-gcloud.cmd services enable cloudkms.googleapis.com cloudscheduler.googleapis.com --project=$hostingProject
-gcloud.cmd iam service-accounts create deepsource-lease-writer --project=$hostingProject
-gcloud.cmd iam service-accounts create deepsource-lease-trigger --project=$hostingProject
-gcloud.cmd kms keyrings create $ring --location=$region --project=$hostingProject
-gcloud.cmd kms keys create $key --keyring=$ring --location=$region --project=$hostingProject `
-  --purpose=asymmetric-signing --default-algorithm=ec-sign-p256-sha256 --protection-level=software
-gcloud.cmd kms keys add-iam-policy-binding $key --keyring=$ring --location=$region --project=$hostingProject `
-  --member="serviceAccount:$writer" --role=roles/cloudkms.signer
-gcloud.cmd iam roles create deepSourceLeasePublisher --project=$firebaseProject --title='DeepSource lease publisher' `
-  --permissions=cloudconfig.configs.get,cloudconfig.configs.update --stage=GA
-gcloud.cmd projects add-iam-policy-binding $firebaseProject --member="serviceAccount:$writer" `
-  --role="projects/$firebaseProject/roles/deepSourceLeasePublisher" --condition=None
-```
-
-Omite creaciones ya aplicadas y revisa permisos antes de vincular roles existentes. El operador que configura el Job y Scheduler necesita `actAs` sobre la cuenta correspondiente. Para obtener la clave pública, un operador autorizado con `cloudkms.cryptoKeyVersions.viewPublicKey` sobre esta clave ejecuta el bloque siguiente. `Build-Release.ps1 -EndpointPublicKeyFile` lee el `public.txt` generado junto al mismo JSON de URLs. La conversión extrae solo la parte pública SPKI. [Obtener clave pública](https://docs.cloud.google.com/sdk/gcloud/reference/kms/keys/versions/get-public-key)
-
-```powershell
-$pem = gcloud.cmd kms keys versions get-public-key 1 --key=$key --keyring=$ring --location=$region --project=$hostingProject
-if ($LASTEXITCODE) { throw 'No se pudo obtener la clave pública.' }
-$publicKey = (($pem -join '') -replace '-----BEGIN PUBLIC KEY-----|-----END PUBLIC KEY-----|\s', '')
-if ($publicKey -notmatch '^[A-Za-z0-9+/]+={0,2}$') { throw 'Clave pública PEM inesperada.' }
-Set-Content -LiteralPath public.txt -Value $publicKey -NoNewline
-$version = "projects/$hostingProject/locations/$region/keyRings/$ring/cryptoKeys/$key/cryptoKeyVersions/1"
-gcloud.cmd run jobs deploy $job --image=$publisherImage --region=$region --project=$hostingProject `
-  --service-account=$writer --cpu=1 --memory=512Mi --tasks=1 --parallelism=1 --max-retries=0 --task-timeout=60s `
-  "--set-env-vars=FIREBASE_PROJECT_ID=$firebaseProject,KEY_VERSION=$version,VERIFY_KEY=$publicKey,PROJECTS_URL=$projectsUrl,TASKS_URL=$tasksUrl,MODE=renew"
-gcloud.cmd run jobs add-iam-policy-binding $job --region=$region --project=$hostingProject `
-  --member="serviceAccount:$trigger" --role=roles/run.invoker
-gcloud.cmd run jobs add-iam-policy-binding $job --region=$region --project=$hostingProject `
-  --member=$deployer --role=roles/run.jobsExecutorWithOverrides
-```
-
-Primero verifica el Job y su firma en un proyecto de pruebas autorizado. Coordina el cambio de clave del APK con la primera publicación real, tras detener el supervisor antiguo, confirmar su revocación y verificar los dos servicios. Si se usó la publicación manual anterior, confirma la revocación con `RevokeCloudRun` antes del corte. Para el primer lease sin programador, ejecuta `gcloud.cmd run jobs execute $job --region=$region --project=$hostingProject --wait`. Tras aceptar la app y el lease, habilita la renovación programada. Revisa los logs de errores y alerta ante ausencia de una renovación confirmada durante 90 minutos. [Regiones de Cloud Scheduler](https://docs.cloud.google.com/scheduler/docs/locations) · [Autenticación de Cloud Scheduler](https://docs.cloud.google.com/scheduler/docs/http-target-auth)
-
-```powershell
-$jobUri = "https://run.googleapis.com/v2/projects/$hostingProject/locations/$region/jobs/${job}:run"
-gcloud.cmd scheduler jobs create http $schedule --location=$schedulerRegion --project=$hostingProject `
-  --schedule='0 * * * *' --time-zone=Etc/UTC --uri=$jobUri --http-method=POST --message-body='{}' `
-  --oauth-service-account-email=$trigger --oauth-token-scope='https://www.googleapis.com/auth/cloud-platform' --max-retry-attempts=0
-```
-
-**Reversión gestionada.** Pausa Scheduler mediante `gcloud.cmd scheduler jobs pause $schedule --location=$schedulerRegion --project=$hostingProject`, y espera que terminen las ejecuciones activas. Para volver a Cloudflare, inicia los JAR con `Production.ps1 Start` usando los parámetros Firebase de [RELEASE](../RELEASE.md#arranque-operación-y-detención), abre ambos túneles con `Production.ps1 Quick` y obtén sus URL mediante `Production.ps1 Routes`. Esa máquina sirve el respaldo. La firma permanece en KMS. Usa un operador autorizado para ejecutar el Job con overrides y toma los valores de `Routes` como `$fallbackProjects` y `$fallbackTasks`. Para revocar sin reemplazar, ejecuta el mismo comando con `--update-env-vars=MODE=revoke`, que firma el par vacío.
-
-```powershell
-gcloud.cmd run jobs execute $job --region=$region --project=$hostingProject --wait `
-  "--update-env-vars=MODE=fallback,FALLBACK_PROJECTS_URL=$fallbackProjects,FALLBACK_TASKS_URL=$fallbackTasks"
-```
-
-Confirma el par nuevo en Remote Config y en un dispositivo con el APK de corte. Si el respaldo debe durar más, repite la firma mediante el Job antes del vencimiento. Para volver a Cloud Run, verifica ambas rutas y ejecuta `gcloud.cmd run jobs execute $job --region=$region --project=$hostingProject --wait --update-env-vars=MODE=primary`. Confirma el lease antes de reanudar Scheduler con `gcloud.cmd scheduler jobs resume $schedule --location=$schedulerRegion --project=$hostingProject`. Limita la ejecución con overrides a operadores de confianza sobre este Job. [Ejecuciones con overrides](https://docs.cloud.google.com/run/docs/execute/jobs#override-job-configuration-for-a-specific-execution)
+Ejecuta [los BAT de respaldo](../RELEASE.md#arranque-operación-y-detención) desde dos terminales del mismo perfil. Conserva el JSON de destinos y los registros de propiedad. Si se pierde el registro con un lease activo, el publicador se niega a sobrescribirlo. Recupera la copia local del registro antes de operar el relevo. Si el retorno a Cloud Run falla por sonda, propiedad o confirmación remota, deja los túneles abiertos y reintenta el BAT de detención cuando se resuelva el problema.

@@ -99,7 +99,7 @@ Las cuentas temporales sirven exclusivamente para Firebase Emulator Suite. Antes
 
 ## Controles de producción
 
-Projects y Tasks se ejecutan por separado en Cloud Run, región Santiago. Firebase conserva Auth, Firestore, FCM y Remote Config en el proyecto Spark. Remote Config entrega un par HTTPS firmado y temporal, con renovación operada. Los servicios usan ADC con identidades independientes. Consulta [arquitectura, despliegue y diagnóstico](docs/CLOUD_RUN.md), [configuración de Firebase](docs/firebase-produccion.md) y [controles de seguridad](docs/seguridad.md). [Cloudflare es el respaldo](RELEASE.md#arranque-operación-y-detención).
+Projects y Tasks se ejecutan por separado en Cloud Run, región Santiago. Firebase conserva Auth, Firestore, FCM y Remote Config en el proyecto Spark. Remote Config entrega un par HTTPS firmado válido hasta 365 días para el Cloud Run autorizado en la APK actualizada. Los servicios usan ADC con identidades independientes. Consulta [arquitectura, despliegue y corte](docs/CLOUD_RUN.md), [configuración de Firebase](docs/firebase-produccion.md) y [controles de seguridad](docs/seguridad.md). [Cloudflare es el respaldo](RELEASE.md#arranque-operación-y-detención).
 
 ## Firma y release
 

@@ -69,9 +69,15 @@ internal class EndpointLease(
         val issued = issuedText.toLong()
         val expires = expiresText.toLong()
         val time = now()
-        if (issued > time + CLOCK_TOLERANCE || expires - issued !in 1..MAX_LIFETIME) return null
         val revoke = projects.isEmpty() && tasks.isEmpty()
-        if (!revoke && !allowedPair(projects, tasks)) return null
+        val maxLifetime = when {
+            revoke -> SHORT_LIFETIME
+            projects == tasks -> return null
+            QUICK_TUNNEL.matches(projects) && QUICK_TUNNEL.matches(tasks) -> SHORT_LIFETIME
+            cloudRunEndpoints == (projects to tasks) && CLOUD_RUN.matches(projects) && CLOUD_RUN.matches(tasks) -> CLOUD_RUN_LIFETIME
+            else -> return null
+        }
+        if (issued > time + CLOCK_TOLERANCE || expires - issued !in 1..maxLifetime) return null
 
         val statement = listOf("deepsource-endpoints-v1", project, issuedText, expiresText, projects, tasks).joinToString("\n")
         val verified = try {
@@ -91,17 +97,15 @@ internal class EndpointLease(
         if (previous != null && issued < previous.issuedAt) return null
         val sameRevision = previous != null && issued == previous.issuedAt
         if (previous != null && sameRevision && (statement != previous.statement || previous.expired)) return null
-        if (expires <= time) {
-            if (sameRevision) markExpired()
-            return null
-        }
+        val expired = expires <= time
+        if (sameRevision && expired) markExpired()
         if (!sameRevision) {
-            val next = EndpointRevision(issued, statement)
+            val next = EndpointRevision(issued, statement, expired)
             if (!recordRevision(next)) return null
             revision = next
             elapsedDeadline = null
         }
-        if (revoke) return null
+        if (revoke || expired) return null
         val deadline = elapsedDeadline ?: (elapsed() + minOf(expires - time, expires - issued))
         elapsedDeadline = deadline
         if (elapsed() >= deadline) {
@@ -111,16 +115,9 @@ internal class EndpointLease(
         return Routes(projects.toHttpUrl(), tasks.toHttpUrl(), expires)
     }
 
-    private fun allowedPair(projects: String, tasks: String): Boolean {
-        if (projects == tasks) return false
-        if (QUICK_TUNNEL.matches(projects) && QUICK_TUNNEL.matches(tasks)) return true
-        return cloudRunEndpoints?.let { (allowedProjects, allowedTasks) ->
-            projects == allowedProjects && tasks == allowedTasks && CLOUD_RUN.matches(projects) && CLOUD_RUN.matches(tasks)
-        } == true
-    }
-
     companion object {
-        private const val MAX_LIFETIME = 2 * 60 * 60 * 1000L
+        private const val SHORT_LIFETIME = 2 * 60 * 60 * 1000L
+        private const val CLOUD_RUN_LIFETIME = 365 * 24 * 60 * 60 * 1000L
         private const val CLOCK_TOLERANCE = 30_000L
         private const val DNS_LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
         private val QUICK_TUNNEL = Regex("https://$DNS_LABEL\\.trycloudflare\\.com/")

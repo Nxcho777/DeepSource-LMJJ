@@ -59,6 +59,13 @@ Assert-That ($fixture.template.parameterGroups.endpoints.parameters.projects_bas
     $fixture.template.parameters.tasks_base_url.defaultValue.value -eq $lease.tasks_base_url -and
     $fixture.template.parameters.backend_endpoint_lease.defaultValue.value -eq $lease.backend_endpoint_lease) 'El par y su firma no se publicaron juntos.'
 
+$older = @{} + $revoked
+$older.backend_endpoint_lease = '1797076799999.1897076799999.fixture'
+try {
+    $null = Set-DeepSourceRemoteConfig -Request $request -Values $older -OwnedLeases @($lease.backend_endpoint_lease) -RequireNewer
+    throw 'Se aceptó una emisión anterior a la vigente.'
+} catch { Assert-That ($_.Exception.Message -match 'emisión actual' -and $fixture.puts -eq 2) 'Se permitió retroceso con propiedad válida.' }
+
 $status = Set-DeepSourceRemoteConfig -Request $request -Values $revoked -IfOwned
 Assert-That ($status -eq 'NotOwned' -and $fixture.puts -eq 2) 'Se intentó revocar una sesión ajena.'
 try {
@@ -185,7 +192,7 @@ try {
     Remove-Job $server -Force
 }
 
-foreach ($action in @('Start','Stop','PublishCloudRun','RevokeCloudRun')) {
+foreach ($action in @('Start','Stop','StartBackup','StopBackup','PublishCloudRun','RevokeCloudRun')) {
     try {
         & (Join-Path $PSScriptRoot 'Infrastructure.ps1') $action
         throw 'Se aceptó la operación remota sin autorización.'

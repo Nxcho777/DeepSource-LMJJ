@@ -106,6 +106,9 @@ function Set-DeepSourceRemoteConfig {
         [Parameter(Mandatory)][System.Collections.IDictionary]$Values,
         [string[]]$OwnedLeases = @(),
         [switch]$ClaimVacant,
+        [switch]$VacantQuickTunnelOnly,
+        [System.Collections.IDictionary]$ExpectedPair,
+        [switch]$RequireNewer,
         [switch]$IfOwned,
         [switch]$Probe
     )
@@ -135,11 +138,24 @@ function Set-DeepSourceRemoteConfig {
         $blank = !$existing.projects_base_url -and !$existing.tasks_base_url
         $expiry = [regex]::Match($lease, '^\d{13}\.(\d{13})\.[A-Za-z0-9+/=]+$')
         $expired = $expiry.Success -and [long]$expiry.Groups[1].Value -le [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        if ($VacantQuickTunnelOnly -and !$blank) {
+            $tunnel = '\Ahttps://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.trycloudflare\.com/\z'
+            $expired = $expired -and $existing.projects_base_url -cmatch $tunnel -and
+                $existing.tasks_base_url -cmatch $tunnel -and $existing.projects_base_url -cne $existing.tasks_base_url
+        }
+        if ($null -ne $ExpectedPair -and ($existing.projects_base_url -cne $ExpectedPair.projects_base_url -or
+            $existing.tasks_base_url -cne $ExpectedPair.tasks_base_url)) {
+            throw [InvalidOperationException]::new('El par actual de Remote Config no coincide con el origen de la transición.')
+        }
         if ($lease -cnotin $OwnedLeases -and !($ClaimVacant -and ($blank -or $expired))) {
             if ($IfOwned) { return 'NotOwned' }
             throw [InvalidOperationException]::new('Remote Config tiene rutas ajenas a esta sesión. No se reemplazaron.')
         }
         if ($Probe) { return 'Available' }
+        if ($RequireNewer -and $expiry.Success -and
+            [long]($Values.backend_endpoint_lease.Split('.')[0]) -le [long]($lease.Split('.')[0])) {
+            throw [InvalidOperationException]::new('El reloj debe avanzar respecto a la emisión actual de Remote Config.')
+        }
         foreach ($name in $endpointNames) {
             $group = $slots[$name]
             if (!$group.Contains($name)) { $group[$name] = [ordered]@{} }

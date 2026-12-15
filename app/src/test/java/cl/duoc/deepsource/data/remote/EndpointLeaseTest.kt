@@ -1,14 +1,26 @@
 package cl.duoc.deepsource.data.remote
 
-import java.security.KeyPairGenerator
+import java.math.BigInteger
+import java.security.AlgorithmParameters
+import java.security.KeyFactory
+import java.security.KeyPair
 import java.security.Signature
 import java.security.spec.ECGenParameterSpec
+import java.security.spec.ECParameterSpec
+import java.security.spec.ECPrivateKeySpec
+import java.security.spec.ECPublicKeySpec
 import java.util.Base64
 import org.junit.Assert.*
 import org.junit.Test
 
 class EndpointLeaseTest {
-    private val key = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+    // Public test fixture: the private scalar 1 corresponds to the curve generator.
+    private val key = KeyFactory.getInstance("EC").let { factory ->
+        val curve = AlgorithmParameters.getInstance("EC").apply { init(ECGenParameterSpec("secp256r1")) }
+            .getParameterSpec(ECParameterSpec::class.java)
+        KeyPair(factory.generatePublic(ECPublicKeySpec(curve.generator, curve)),
+            factory.generatePrivate(ECPrivateKeySpec(BigInteger.ONE, curve)))
+    }
     private var time = 1_800_000_000_000L
     private val project = "deepsource-eft"
     private val projects = "https://example-projects.trycloudflare.com/"
@@ -110,17 +122,72 @@ class EndpointLeaseTest {
             "${cloudProjects}api" to cloudTasks
         )
         for ((p, t) in invalid) {
-            lease.update(p, t, proof(p, t))
+            lease.update(p, t, proof(p, t, expires = time + CLOUD_RUN_YEAR))
             assertNull(lease.url(Backend.PROJECTS))
             assertNull(lease.url(Backend.TASKS))
         }
+    }
+
+    @Test fun onlyExactCloudRunPairCanUse365DaysAndExpiresOnEitherClock() {
+        val originTime = time
+        var elapsed = 0L
+        val exact = cloudProjects to cloudTasks
+        val lease = EndpointLease(project, key.public, { time }, elapsed = { elapsed }, cloudRunEndpoints = exact)
+        lease.update(cloudProjects, cloudTasks, proof(cloudProjects, cloudTasks, expires = time + CLOUD_RUN_YEAR + 1))
+        assertNull(lease.url(Backend.PROJECTS))
+        val year = proof(cloudProjects, cloudTasks, expires = time + CLOUD_RUN_YEAR)
+        lease.update(cloudProjects, cloudTasks, year)
+        assertEquals(cloudTasks, lease.url(Backend.TASKS).toString())
+        elapsed = CLOUD_RUN_YEAR - 1
+        time = originTime + 1
+        lease.update(cloudProjects, cloudTasks, year)
+        assertEquals(cloudProjects, lease.url(Backend.PROJECTS).toString())
+        elapsed++
+        assertNull(lease.url(Backend.TASKS))
+
+        val wallClock = EndpointLease(project, key.public, { time }, elapsed = { 0L }, cloudRunEndpoints = exact)
+        wallClock.update(cloudProjects, cloudTasks, year)
+        time = originTime + CLOUD_RUN_YEAR
+        assertNull(wallClock.url(Backend.PROJECTS))
+    }
+
+    @Test fun cloudflareAndRevocationRetainTheShortLimit() {
+        val lease = EndpointLease(project, key.public, { time }, cloudRunEndpoints = cloudProjects to cloudTasks)
+        val limit = 7_200_000L
+        lease.update(projects, tasks, proof(projects, tasks, expires = time + limit + 1))
+        assertNull(lease.url(Backend.TASKS))
+        val valid = proof(projects, tasks, expires = time + limit)
+        lease.update(projects, tasks, valid)
+        assertEquals(tasks, lease.url(Backend.TASKS).toString())
+        time++
+        lease.update("", "", proof("", "", expires = time + limit + 1))
+        lease.update(projects, tasks, valid)
+        assertEquals(tasks, lease.url(Backend.TASKS).toString())
+        lease.update("", "", proof("", "", expires = time + limit))
+        lease.update(projects, tasks, valid)
+        assertNull(lease.url(Backend.TASKS))
+    }
+
+    @Test fun lateRevocationStillPreventsReplayOfAnUnexpiredCloudRunLease() {
+        val origin = time
+        val exact = cloudProjects to cloudTasks
+        val original = proof(cloudProjects, cloudTasks, expires = origin + CLOUD_RUN_YEAR)
+        val revoked = proof("", "", issued = origin + 1)
+        var stored: EndpointRevision? = null
+        time += 90_000
+        val lease = EndpointLease(project, key.public, { time }, { stored = it; true }, cloudRunEndpoints = exact)
+        lease.update("", "", revoked)
+        assertTrue(checkNotNull(stored).expired)
+        val restarted = EndpointLease(project, key.public, { time }, initialRevision = stored, cloudRunEndpoints = exact)
+        restarted.update(cloudProjects, cloudTasks, original)
+        assertNull(restarted.url(Backend.TASKS))
     }
 
     @Test fun switchesToCloudflareAndBackWithoutAcceptingStaleCloudLeases() {
         val cloudRun = cloudProjects to cloudTasks
         var saved: EndpointRevision? = null
         val lease = EndpointLease(project, key.public, { time }, { saved = it; true }, cloudRunEndpoints = cloudRun)
-        val original = proof(cloudProjects, cloudTasks)
+        val original = proof(cloudProjects, cloudTasks, expires = time + CLOUD_RUN_YEAR)
         lease.update(cloudProjects, cloudTasks, original)
         assertEquals(cloudProjects, lease.url(Backend.PROJECTS).toString())
         time++
@@ -206,5 +273,9 @@ class EndpointLeaseTest {
         accept = true
         lease.update(projects, tasks, statement)
         assertEquals(projects, lease.url(Backend.PROJECTS).toString())
+    }
+
+    companion object {
+        private const val CLOUD_RUN_YEAR = 365L * 24 * 60 * 60 * 1000
     }
 }
