@@ -1,6 +1,6 @@
 # Aprovisionamiento de DeepSource en Cloud Run
 
-Projects y Tasks están desplegados como servicios independientes en Santiago (`southamerica-west1`). La APK firmada 1.4.0 conecta con ambos servicios. El operador comprobó el registro de horas y la sincronización tras recuperar la conexión. FCM está habilitado y su recepción efectiva requiere una prueba específica. El par exacto de Cloud Run puede firmarse por hasta 365 días. [Cloudflare](../RELEASE.md#arranque-operación-y-detención) sirve de respaldo y la [auditoría inicial](CLOUD_RUN_AUDIT.md) conserva la matriz EFT.
+Projects y Tasks están desplegados como servicios independientes en Santiago (`southamerica-west1`). La APK firmada 1.4.0 conecta con ambos servicios. El operador comprobó el registro de horas y la sincronización tras recuperar la conexión. FCM está habilitado en producción y el operador confirmó la recepción de avisos remotos en un dispositivo físico. El par exacto de Cloud Run puede firmarse por hasta 365 días. [Cloudflare](../RELEASE.md#arranque-operación-y-detención) sirve de respaldo y la [auditoría inicial](CLOUD_RUN_AUDIT.md) conserva la matriz EFT.
 
 ## Límite entre proyectos
 

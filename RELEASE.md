@@ -162,6 +162,7 @@ La actualización incorpora el nuevo widget adaptable, selector de tareas y recu
 | SHA-256 del APK | `b7f9522371ea8a869cb9991f9a16a5ee038a60519a9986531030773cfd3bc6df` |
 | Actualización en Samsung Galaxy A14 5G | Aprobada mediante adb install -r |
 | SHA-256 del APK instalado | Coincide con la compilación firmada |
+| Recepción de avisos remotos mediante FCM | Confirmada por el operador en dispositivo físico |
 
 ## Distribución y comprobación
 

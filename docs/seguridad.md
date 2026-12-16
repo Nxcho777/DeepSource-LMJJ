@@ -134,7 +134,7 @@ La revisión externa y el check obligatorio se complementan. Seleccionar el orig
 
 La cobertura corresponde a la ejecución documentada de JaCoCo sobre las fuentes de lógica seleccionadas.
 
-La auditoría automatizada no constituye una prueba de penetración integral ni garantiza la ausencia de vulnerabilidades. App Check permanece en observación y la recepción efectiva de FCM requiere una comprobación específica.
+La auditoría automatizada no constituye una prueba de penetración integral ni garantiza la ausencia de vulnerabilidades. App Check permanece en observación. La recepción de avisos remotos mediante FCM fue comprobada por el operador en un dispositivo físico.
 
 - [Auditoría #13](https://github.com/Nxcho777/DeepSource-LMJJ/actions/runs/49789581869)
 - [Evidencias del proyecto](PROJECT_CONTEXT.md)
