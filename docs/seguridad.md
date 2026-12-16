@@ -10,6 +10,44 @@ Los cambios se contrastan con [OWASP MASVS](https://mas.owasp.org/MASVS/) y [OWA
 | ASVS API, monitoreo y errores | Cuotas por dirección de transporte y lectura/escritura por UID, respuesta 429 con `Retry-After`, auditoría de mutaciones, rechazos y resultados de App Check. Se registra la ruta parametrizada y los identificadores validados. Se omiten tokens, credenciales, consultas, cuerpos y nombres de usuarios. |
 | ASVS almacenamiento y privacidad | Firestore deniega el acceso directo. El backend deja de enviar avisos a los vínculos que llevan 30 días sin renovarse. Los documentos vencidos se conservan hasta su revocación, reemplazo o una limpieza administrativa. El mensaje FCM contiene solo el tipo de aviso y la vinculación opaca. |
 
+## Modelo de seguridad
+
+DeepSource distribuye las responsabilidades de seguridad entre el cliente Android, los microservicios Projects y Tasks y los servicios administrados de Firebase y Google Cloud.
+
+La autorización de las operaciones de negocio se realiza en el servidor. La interfaz adapta las acciones disponibles al rol del usuario, pero no sustituye las comprobaciones del backend.
+
+## Autenticación y autorización
+
+Firebase Authentication administra la identidad de los usuarios. Spring Security comprueba los tokens, el estado de la cuenta y los permisos vigentes.
+
+Los roles ADMIN, PROJECT_MANAGER, COLLABORATOR y SUPERVISOR delimitan las operaciones disponibles. Los microservicios comprueban adicionalmente la autorización sobre los recursos solicitados.
+
+Referencias: [FirebaseIdentity](../backend/security/src/main/java/cl/duoc/deepsource/security/FirebaseIdentity.java) y [ApiSecurity](../backend/security/src/main/java/cl/duoc/deepsource/security/ApiSecurity.java).
+
+## Protección y persistencia de datos
+
+Room mantiene la persistencia local separada por UID. Las reglas de Firestore restringen el acceso directo desde clientes, mientras los microservicios administran las operaciones de negocio y sus transacciones.
+
+La sincronización conserva identificadores estables para recuperar operaciones pendientes sin duplicar registros.
+
+Referencias: [Reglas de Firestore](../firestore.rules), [BusinessStore](../backend/security/src/main/java/cl/duoc/deepsource/security/BusinessStore.java) y [WorklogSync](../app/src/main/java/cl/duoc/deepsource/data/repository/WorklogSync.kt).
+
+## Comunicaciones seguras
+
+La variante release exige HTTPS y valida criptográficamente la autorización de los destinos de Projects y Tasks mediante ECDSA P-256 y SHA-256.
+
+El cliente verifica la vigencia de la autorización, rechaza redirecciones y comprueba la identidad del servicio esperado antes de aceptar sus respuestas.
+
+Referencias: [EndpointLease](../app/src/main/java/cl/duoc/deepsource/data/remote/EndpointLease.kt) y [operación de producción](../RELEASE.md).
+
+## Identidades y credenciales de producción
+
+Los microservicios desplegados utilizan identidades administradas y permisos IAM. Las claves privadas, las credenciales administrativas y el almacén de firma Android permanecen fuera del repositorio público.
+
+App Check opera en modo de observación. Su resultado se registra sin presentar este mecanismo como un bloqueo obligatorio de todas las solicitudes.
+
+Referencias: [Firebase en producción](firebase-produccion.md) y [Cloud Run](CLOUD_RUN.md).
+
 ## Integridad del registro desde el widget
 
 El temporizador y sus borradores se mantienen separados por UID. Las acciones del selector comprueban la cuenta y el estado vigente, descartando respuestas obsoletas.
@@ -17,6 +55,7 @@ El temporizador y sus borradores se mantienen separados por UID. Las acciones de
 La recuperación de guardados utiliza un UUID estable y las comprobaciones idempotentes de Room y del servidor para evitar incrementos duplicados. Los registros rechazados o inciertos conservan el borrador para revisión, sin emitir una confirmación de horas registradas.
 
 Los guardados heredados sin UUID permiten revisar el historial y descartar explícitamente el borrador.
+
 ## Endurecimiento del backend
 
 - **S01.** El filtro rechaza cabeceras Authorization duplicadas o incompletas y tamaños declarados superiores a 4 MiB antes de consultar Firebase. El formato compacto se comprueba antes de invocar Firebase Admin SDK. El tope declarado deja margen para el JSON UTF-8 de hasta 100 tareas iniciales con los límites vigentes. El cuerpo sin longitud declarada sigue sujeto al lector y a los límites de plataforma. El agotamiento por dirección sale sin log de aplicación. Los 429 de UID y los rechazos tempranos registran solo estado, hasta 12 veces por estado y minuto por proceso. Las mutaciones que llegan a la aplicación conservan la auditoría. Cloud Run puede registrar y contabilizar las solicitudes aunque el filtro las rechace.
@@ -77,3 +116,27 @@ Para proteger el repositorio público con GitHub Free, un administrador autoriza
 3. Tras la primera ejecución hospedada, exige el check **Secretos, dependencias y pruebas** con **GitHub Actions** como origen esperado y con la rama al día. Confirma que una PR sin ese check, con evidencia fallida o sin la revisión requerida permanezca bloqueada.
 
 La revisión externa y el check obligatorio se complementan. Seleccionar el origen del check sigue permitiendo que otra definición de GitHub Actions emita un resultado con el mismo nombre. Si la organización ya dispone de GitHub Enterprise Cloud, la regla **Require workflows to pass before merging** permite fijar un workflow en un repositorio, rama o SHA de confianza. Para que la comprobación sea independiente, el verificador y sus mínimos también deben provenir de esa fuente protegida. Esta opción requiere un plan de pago y queda fuera de esta fase. Las protecciones descritas quedan pendientes de autorización y activación remota. [Protección de ramas](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches) · [CODEOWNERS](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners) · [Workflows obligatorios](https://github.blog/changelog/2023-10-11-requiring-workflows-with-repository-rules-is-generally-available/)
+
+## Resultados de validación de DeepSource 1.4.0
+
+| Verificación | Resultado |
+| --- | --- |
+| Gitleaks | Sin secretos detectados en el contenido publicable y el historial escaneado. |
+| OSV | Control aprobado en integración continua. |
+| Pruebas JVM Android | 86 aprobadas. |
+| Pruebas Projects | 14 aprobadas. |
+| Pruebas Tasks | 6 aprobadas. |
+| Cobertura de lógica seleccionada | 86,10 %. |
+| Integración HTTP | Aprobada con Firebase Emulator Suite. |
+| Firma digital del APK | Verificada. |
+| Integridad SHA-256 | Verificada y publicada. |
+| GitHub Actions | Auditoría #13 aprobada. |
+
+La cobertura corresponde a la ejecución documentada de JaCoCo sobre las fuentes de lógica seleccionadas.
+
+La auditoría automatizada no constituye una prueba de penetración integral ni garantiza la ausencia de vulnerabilidades. App Check permanece en observación y la recepción efectiva de FCM requiere una comprobación específica.
+
+- [Auditoría #13](https://github.com/Nxcho777/DeepSource-LMJJ/actions/runs/49789581869)
+- [Evidencias del proyecto](PROJECT_CONTEXT.md)
+- [Verificación del APK](../RELEASE.md#verificación-de-deepsource-140)
+- [Resumen de seguridad](../SECURITY.md)
