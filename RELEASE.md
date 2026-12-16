@@ -106,16 +106,18 @@ El script ejecuta `lintVitalRelease` y genera `build/release/DeepSource.apk` y `
 
 ### Verificación de la APK local
 
-Se verificó la copia `build/release/DeepSource.apk` con `aapt` y `apksigner` de Android Build-Tools 36.0.0 y con `Get-FileHash` en Windows.
+La APK definitiva de DeepSource 1.3.0 se compiló desde `33a5b6d` en `eft` con `Build-Release.ps1` y JDK 17 en Windows. Pasaron `:app:lintVitalRelease` y `:app:assembleRelease`. Se verificó la copia `build/release/DeepSource.apk` con `aapt`, `apksigner` de Android Build-Tools 36.0.0 y `Get-FileHash`. [APK local](build/release/DeepSource.apk) · [Checksum](build/release/SHA256SUMS.txt)
 
 | Comprobación | Resultado observado |
 | --- | --- |
 | Identidad del paquete | `cl.duoc.deepsource`, versión `1.3.0`, `versionCode 4`, API mínima 24 y objetivo 35 |
 | Firma Android | APK Signature Scheme v2, un firmante, certificado «DeepSource EV4» |
-| SHA-256 del certificado | `81792993ad70746f95f607705c2111462fadb49986e45089828da8422e958c65`. Coincide con el certificado de la APK 1.2.0 archivada. |
-| SHA-256 del archivo | `07488a8d5bc3ee3269a162564333007687d215cc90b3e3464a704b584895a940`. Coincide con `build/release/SHA256SUMS.txt` y con la copia de salida de Gradle. |
+| SHA-256 del certificado | `81792993ad70746f95f607705c2111462fadb49986e45089828da8422e958c65`. Coincide con el certificado original de las APK archivadas. |
+| SHA-256 del archivo | `ffbc2dc36b2512608bf566fbf1a85214fa95309c9c49379315c8d7c010cfb32a`. Coincide con `build/release/SHA256SUMS.txt` y con la salida de Gradle. |
 
-La copia local se generó antes del commit `fff5249`. La firma y la suma identifican el archivo comprobado. Queda pendiente vincular la APK destinada a distribución con el árbol de fuentes validado mediante evidencia de compilación.
+Antes de compilar se respaldaron la APK 1.3.0 anterior y su checksum. Se verificó en el respaldo el SHA-256 `07488a8d5bc3ee3269a162564333007687d215cc90b3e3464a704b584895a940`. [Respaldo local](build/release/archive/1.3.0-pre-33a5b6d-20261215-230125/)
+
+La actualización mediante `adb install -r` pasó en un teléfono con Android 15 (API 35). Se conservaron la fecha de instalación original y la sesión, y el SHA-256 en el teléfono coincide con el artefacto de entrega. Con la APK nueva, Projects respondió HTTP 200 para la cuenta, el catálogo y el historial, y Tasks para el catálogo y las tareas del proyecto. Los destinos HTTPS y la clave pública incluidos en la APK corresponden a la autorización vigente de Remote Config, plantilla 34. [Evidencia local de instalación](build/release/verification-33a5b6d-20261215-230125/device.json) · [Lecturas autenticadas](build/release/verification-33a5b6d-20261215-230125/app-smoke.json) · [Revisiones activas](docs/PROJECT_CONTEXT.md#producción-y-distribución)
 
 Comprueba el checksum, los metadatos y la firma de la copia que vas a instalar. Coloca `SHA256SUMS.txt` junto a la APK y ajusta la ruta y la versión de Build-Tools a tu instalación.
 

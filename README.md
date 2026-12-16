@@ -2,7 +2,7 @@
 
 DeepSource organiza proyectos y tareas y registra horas mediante la aplicación Android o su widget. La app usa Kotlin, Jetpack Compose y Room. Dos servicios Spring Boot aplican las reglas del catálogo, el historial y el avance sobre Cloud Firestore. Firebase Authentication gestiona la identidad y Spring Security controla las operaciones del API.
 
-La versión **1.3.0** usa el paquete `cl.duoc.deepsource`, `versionCode 4` y admite Android 7.0 (API 24) o posterior. Esta documentación describe el código de la rama `eft` en el commit `fff5249`. [Configuración de Android](app/build.gradle.kts) · [Instalar y verificar la APK firmada](RELEASE.md#distribución-y-comprobación)
+La versión **1.3.0** usa el paquete `cl.duoc.deepsource`, `versionCode 4` y admite Android 7.0 (API 24) o posterior. El árbol validado de la rama `eft` corresponde al commit `33a5b6d`. [Configuración de Android](app/build.gradle.kts) · [Instalar y verificar la APK firmada](RELEASE.md#distribución-y-comprobación)
 
 ## Funcionalidades e interfaz
 
@@ -114,13 +114,15 @@ Las cuentas temporales sirven exclusivamente para Firebase Emulator Suite. Antes
 
 El workflow **Auditoría de seguridad** se activa en push a `eft` y en PR dirigidas a esa rama. Declara también ejecución manual, disponible cuando el workflow existe en la rama predeterminada. Usa Ubuntu 24.04, un límite de 20 minutos y permiso `contents: read`. Gitleaks revisa el historial alcanzable y los archivos del checkout con redacción completa. El pipeline genera inventarios de las dependencias resueltas de Android, Projects y Tasks para contrastarlas con OSV. Ejecuta las pruebas JVM y comprueba sus informes JUnit, prueba la persistencia HTTP tras reiniciar los servicios con Firebase Emulator Suite y valida los manifiestos y Remote Config simulado. La firma y la distribución tienen su propio procedimiento. [Workflow](.github/workflows/security.yml) · [Resultados de validación](docs/PROJECT_CONTEXT.md#estado-de-validación)
 
+La auditoría de `33a5b6d` aprobó 78 pruebas JVM de Android, 14 de Projects y 6 de Tasks, además de Gitleaks, OSV, persistencia tras reinicio, manifiestos y Remote Config simulado. [Ejecución completa](https://github.com/Nxcho777/DeepSource-LMJJ/actions/runs/49694442786)
+
 ## Controles de producción
 
-El operador confirmó Projects y Tasks en Cloud Run, región Santiago, y el relevo a Cloudflare con retorno al alojamiento principal. Auth, Firestore, FCM y Remote Config pertenecen al proyecto Firebase Spark `deepsource-eft`. La configuración documentada usa identidades de ejecución independientes, App Check en observación y un par HTTPS firmado de hasta 365 días para los destinos autorizados de Cloud Run. La publicación de esa autorización está registrada. Queda por confirmar qué revisiones desplegadas incorporan el endurecimiento de `fff5249` y validar la APK de entrega contra ambos servicios. [Cloud Run](docs/CLOUD_RUN.md) · [Configuración de Firebase](docs/firebase-produccion.md) · [Respaldo](RELEASE.md#arranque-operación-y-detención)
+Projects y Tasks sirven el 100 % del tráfico en las revisiones `deepsource-projects-git-33a5b6d` y `deepsource-tasks-git-33a5b6d`, en Cloud Run Santiago. Auth, Firestore, FCM y Remote Config pertenecen al proyecto Firebase Spark `deepsource-eft`. El despliegue conservó las URL, las identidades de ejecución, App Check en observación y la autorización HTTPS firmada de la plantilla 34. Cloudflare permanece como respaldo. [Resultados y revisiones de reversión](docs/PROJECT_CONTEXT.md#producción-y-distribución) · [Cloud Run](docs/CLOUD_RUN.md) · [Configuración de Firebase](docs/firebase-produccion.md) · [Respaldo](RELEASE.md#arranque-operación-y-detención)
 
 ## Firma y release
 
-La [guía de release](RELEASE.md#firma-y-artefactos) documenta los requisitos de compilación y firma, el par autorizado de Cloud Run y la comprobación de la APK. El APK y su SHA-256 quedan localmente en `build/release`.
+La APK firmada de `33a5b6d` está en `build/release/DeepSource.apk`. Su SHA-256 es `ffbc2dc36b2512608bf566fbf1a85214fa95309c9c49379315c8d7c010cfb32a`. Pasaron `lintVitalRelease` y `assembleRelease`. La actualización mantuvo el certificado original y la sesión del teléfono, con lecturas HTTP 200 de Projects y Tasks. [APK local](build/release/DeepSource.apk) · [Firma e instalación](RELEASE.md#verificación-de-la-apk-local)
 
 El [release anterior](https://github.com/Nxcho777/DeepSource-LMJJ/releases/tag/v1.0-ev4) conserva su APK firmado y sus instrucciones de ejecución.
 
