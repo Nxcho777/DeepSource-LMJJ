@@ -180,6 +180,11 @@ La APK 1.4.0 corresponde al código Android integrado mediante el PR #4. El tag 
 
 ## Colaboración
 
-La planificación del equipo está en Trello. El historial de la entrega incluye, entre otros, los cambios de José Dolorier en el widget (`4ee8c3f`) y de Lucas Saá en perfiles y asignaciones (`33a5b6d`). En una copia local, `git shortlog -sn v1.4.0` muestra los commits por identidad de autor. [Historial de v1.4.0](https://github.com/Nxcho777/DeepSource-LMJJ/commits/v1.4.0/) · [Tablero Trello](https://trello.com/b/Et6gt57B/deepsourceapp)
+El desarrollo de DeepSource se organizó mediante Git y GitHub para el control de versiones, la gestión de ramas y la integración de cambios, junto con Trello para la planificación y el seguimiento de tareas del equipo.
 
-Para el cierre documental del EFT, queda completar la atribución de aportes por integrante y confirmar con el docente el canal para acreditar la ubicación privada del JKS, la conformidad del equipo de cuatro y la exclusividad del tema. Queda por confirmar la entrega grupal y los formularios individuales en AVA. [Matriz EFT](docs/CLOUD_RUN_AUDIT.md#cumplimiento-del-eft-dsy1105)
+El historial del repositorio documenta la evolución del proyecto y el trabajo colaborativo del equipo hasta la versión 1.4.0. La documentación técnica reúne las evidencias correspondientes a los criterios de evaluación del EFT DSY1105.
+
+- [Historial de commits](https://github.com/Nxcho777/DeepSource-LMJJ/commits/eft/)
+- [Pull requests](https://github.com/Nxcho777/DeepSource-LMJJ/pulls?q=is%3Apr)
+- [Tablero Trello](https://trello.com/b/Et6gt57B/deepsourceapp)
+- [Matriz de cumplimiento del EFT](docs/CLOUD_RUN_AUDIT.md#cumplimiento-del-eft-dsy1105)
