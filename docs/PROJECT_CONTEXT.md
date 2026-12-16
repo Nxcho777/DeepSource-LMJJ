@@ -18,6 +18,26 @@ DeepSource 1.3.0 se compiló y desplegó desde el commit `33a5b6d` de la rama `e
 - Las tareas `test` y `bootJar` de cada servicio se ejecutan con `-p backend/projects` o `-p backend/tasks`. Los JAR locales quedan en `backend/<servicio>/build/libs/<servicio>.jar`. Para Android, usa `:app:ev4UnitCoverage` y calcula el alcance de lógica seleccionada con `scripts/Measure-AndroidCoverage.ps1`. [Pruebas](../README.md#pruebas)
 - Para manifiestos y publicación simulada, usa `Test-CloudRunPreparation.ps1`, `Test-CloudRunEndpoints.ps1` y `Test-RemoteConfig.ps1`. [Guía de Cloud Run](CLOUD_RUN.md) · [Firma y respaldo](../RELEASE.md)
 
+## Widget y recuperación del cronómetro
+
+DeepSource 1.4.0 incorpora un rediseño del widget Android con temporizador circular animado, selector de tareas desplazable y variantes adaptadas al espacio disponible. El temporizador conserva su estado por UID y widget.
+
+Las transiciones del selector y del cronómetro se coordinan para descartar resultados obsoletos al cambiar de cuenta, proyecto o selección. La reconciliación del catálogo comprueba la disponibilidad de los proyectos y tareas.
+
+El guardado conserva un UUID estable para recuperar operaciones interrumpidas sin duplicar minutos. Los registros rechazados o inciertos mantienen el borrador para revisión. Los estados heredados sin UUID requieren revisión y permiten un descarte explícito.
+
+### Validación del widget 1.4.0
+
+| Comprobación | Resultado |
+| --- | --- |
+| Pruebas JVM Android | 86 aprobadas, sin fallos, errores ni omisiones. |
+| Lint Release | Aprobado. |
+| Compilación de instrumentación | Aprobada. |
+| Instrumentación dirigida al widget | Cuatro casos aprobados en Android API 37 durante la revisión técnica. |
+| Dispositivo físico | Actualización firmada y comprobación funcional y visual del widget en Samsung Galaxy A14 5G. |
+| Instrumentación general | 31 de 37 casos aprobados durante la revisión técnica. Los seis fallos también se reprodujeron en el commit base 9e9aeda de eft. |
+
+La actualización conserva la infraestructura de producción y los contratos REST existentes. Los resultados históricos de cobertura y backend corresponden a las ejecuciones documentadas a continuación.
 ## Estado de validación
 
 | Alcance | Resultado registrado |
