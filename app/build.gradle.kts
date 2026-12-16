@@ -188,6 +188,8 @@ ksp {
 }
 
 tasks.withType<Test>().matching { it.name == "testDebugUnitTest" }.configureEach {
+    // Robolectric resolves its instrumented Android SDK independently of Gradle.
+    systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
     extensions.configure<JacocoTaskExtension> {
         // Robolectric's sandbox may load application classes without a code-source URL.
         isIncludeNoLocationClasses = true

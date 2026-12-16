@@ -2,7 +2,14 @@
 
 DeepSource organiza proyectos y tareas y registra horas mediante la aplicación Android o su widget. La app usa Kotlin, Jetpack Compose y Room. Dos servicios Spring Boot aplican las reglas del catálogo, el historial y el avance sobre Cloud Firestore. Firebase Authentication gestiona la identidad y Spring Security controla las operaciones del API.
 
-La versión 1.3.0 usa el paquete `cl.duoc.deepsource` y `versionCode 4`. Desde el detalle de un proyecto se consultan y, con permisos, se gestionan sus tareas. Al crear un proyecto se pueden definir tareas iniciales o conservar la tarea «Trabajo general». El catálogo separa activos, completados y archivados. Los estados de carga mantienen visible la caché del usuario mientras se actualiza y muestran un esqueleto animado durante la carga inicial sin datos.
+La versión **1.3.0** usa el paquete `cl.duoc.deepsource`, `versionCode 4` y admite Android 7.0 (API 24) o posterior. Esta documentación describe el código de la rama `eft` en el commit `fff5249`. [Configuración de Android](app/build.gradle.kts) · [Instalar y verificar la APK firmada](RELEASE.md#distribución-y-comprobación)
+
+## Funcionalidades e interfaz
+
+- **Proyectos y tareas.** El catálogo separa activos, completados y archivados. El detalle ofrece pestañas horizontales de Historial, Participantes, Detalles y Tareas. Las acciones disponibles dependen del rol y la asignación. Al crear un proyecto se pueden definir tareas iniciales o conservar «Trabajo general».
+- **Registro de horas.** La app y el widget con cronómetro comparten la sesión y la cola de sincronización. Al aceptar el comprobante en la app, se vuelve a Proyectos con el filtro Activos. El calendario incorpora feriados de Chile. Las notificaciones nativas incluyen avisos de cambios mediante FCM cuando está habilitado.
+- **Interfaz adaptable.** La navegación respeta los márgenes del sistema. Los formularios y diálogos se adaptan al teclado y al espacio disponible, con desplazamiento para el contenido y acciones que pueden ocupar varias líneas. Crear y Guardar usan turquesa sólido, Editar y Eliminar conservan acciones diferenciadas dentro de las tarjetas y la confirmación destructiva usa rojo sólido. Los diálogos conservan el desenfoque híbrido y el oscurecimiento del fondo.
+- **Estados de carga.** La caché del usuario permanece visible durante la actualización. La carga inicial sin datos muestra un esqueleto animado.
 
 ## Entorno local
 
@@ -38,7 +45,9 @@ adb reverse tcp:8082 tcp:8082
 
 Registra una cuenta en la app. Las acciones de correo generadas por Auth Emulator aparecen en la terminal del emulador. Abre el enlace de verificación o recuperación en el navegador y vuelve a la app. La consola local está en `http://127.0.0.1:4000/auth`.
 
-## Acceso y persistencia
+## Arquitectura, acceso y persistencia
+
+Android organiza la interfaz Compose mediante navegación y ViewModels. Los repositorios coordinan Retrofit, Room y WorkManager. Projects y Tasks comparten la capa de seguridad Spring y acceden a Firestore con identidades de servicio. Las variantes Android separan Firebase Emulator Suite en `debug` de Firebase y los destinos HTTPS firmados en `release`. [Mapa del código](docs/PROJECT_CONTEXT.md)
 
 Los endpoints REST requieren el ID token de Firebase en `Authorization: Bearer …`. Ambos servicios comprueban identidad, correo verificado, estado de la cuenta y rol vigente. Los administradores gestionan catálogo, asignaciones y roles. Los jefes gestionan tareas y pueden cerrar proyectos asignados. Los colaboradores consultan proyectos asignados y registran sus propias horas. Los supervisores consultan el historial y avance de sus proyectos asignados. Los colaboradores ven sus propios registros y el total del proyecto. Administradores, jefes y supervisores autorizados reciben el detalle de equipo.
 
@@ -67,6 +76,8 @@ Los roles de API son `ADMIN`, `PROJECT_MANAGER`, `COLLABORATOR` y `SUPERVISOR`. 
 
 En Android, `ADMIN` accede a **Perfil → Administrar usuarios**. El directorio permite buscar por nombre, correo o UID. Cada cambio de rol, asignación o baja de asignación requiere confirmación. El servidor valida el rol vigente para cada llamada y bloquea la modificación del rol propio.
 
+En `fff5249`, ambos servicios separan las cuotas por dirección de transporte y por UID, limitan los registros de rechazos tempranos y validan las cabeceras de autorización y el tamaño declarado antes de consultar Firebase. Los fallos transitorios reconocidos de Firebase Auth devuelven `503`. Se conservan el `401` para identidad inválida, el `403` para denegaciones y el `429` con `Retry-After` para cuotas. Projects lee los perfiles del historial por lotes dentro de la misma transacción, con los filtros de acceso vigentes. [Controles detallados](docs/seguridad.md#endurecimiento-del-backend)
+
 ## Pruebas
 
 ```powershell
@@ -77,6 +88,8 @@ En Android, `ADMIN` accede a **Perfil → Administrar usuarios**. El directorio 
 ```
 
 El XML de JaCoCo se genera en `app/build/reports/coverage/test/debug/report.xml`. El resumen incluye línea global y fuentes de lógica escrita. Los repositorios y pantallas tienen pruebas separadas.
+
+Robolectric descarga los SDK instrumentados durante `:app:testDebugUnitTest` desde `https://repo.maven.apache.org/maven2`. La JVM de pruebas configura esa URL porque Robolectric resuelve estos artefactos por su cuenta. [Configuración de Gradle](app/build.gradle.kts) · [Configuración de Robolectric](https://robolectric.org/configuring/#system-properties)
 
 Consulta el [estado de validación](docs/PROJECT_CONTEXT.md#estado-de-validación) para distinguir la última regresión local de la evidencia histórica. La [aceptación del APK](RELEASE.md#distribución-y-comprobación) se realiza en un dispositivo físico.
 
@@ -97,9 +110,13 @@ adb shell am instrument -w -e deepSourceLive true -e eftTestEmail $testAccount.e
 
 Las cuentas temporales sirven exclusivamente para Firebase Emulator Suite. Antes de repetir la instrumentación, ejecuta `node scripts/Test-FirestoreIntegration.mjs --android-fixtures-only` y vuelve a cargar los dos archivos JSON generados. Esto prepara cuentas y proyectos con historial vacío sin repetir la integración HTTP.
 
+### GitHub Actions
+
+El workflow **Auditoría de seguridad** se activa en push a `eft` y en PR dirigidas a esa rama. Declara también ejecución manual, disponible cuando el workflow existe en la rama predeterminada. Usa Ubuntu 24.04, un límite de 20 minutos y permiso `contents: read`. Gitleaks revisa el historial alcanzable y los archivos del checkout con redacción completa. El pipeline genera inventarios de las dependencias resueltas de Android, Projects y Tasks para contrastarlas con OSV. Ejecuta las pruebas JVM y comprueba sus informes JUnit, prueba la persistencia HTTP tras reiniciar los servicios con Firebase Emulator Suite y valida los manifiestos y Remote Config simulado. La firma y la distribución tienen su propio procedimiento. [Workflow](.github/workflows/security.yml) · [Resultados de validación](docs/PROJECT_CONTEXT.md#estado-de-validación)
+
 ## Controles de producción
 
-Projects y Tasks se ejecutan por separado en Cloud Run, región Santiago. Firebase conserva Auth, Firestore, FCM y Remote Config en el proyecto Spark. Remote Config entrega un par HTTPS firmado válido hasta 365 días para el Cloud Run autorizado en la APK actualizada. Los servicios usan ADC con identidades independientes. Consulta [arquitectura, despliegue y corte](docs/CLOUD_RUN.md), [configuración de Firebase](docs/firebase-produccion.md) y [controles de seguridad](docs/seguridad.md). [Cloudflare es el respaldo](RELEASE.md#arranque-operación-y-detención).
+El operador confirmó Projects y Tasks en Cloud Run, región Santiago, y el relevo a Cloudflare con retorno al alojamiento principal. Auth, Firestore, FCM y Remote Config pertenecen al proyecto Firebase Spark `deepsource-eft`. La configuración documentada usa identidades de ejecución independientes, App Check en observación y un par HTTPS firmado de hasta 365 días para los destinos autorizados de Cloud Run. La publicación de esa autorización está registrada. Queda por confirmar qué revisiones desplegadas incorporan el endurecimiento de `fff5249` y validar la APK de entrega contra ambos servicios. [Cloud Run](docs/CLOUD_RUN.md) · [Configuración de Firebase](docs/firebase-produccion.md) · [Respaldo](RELEASE.md#arranque-operación-y-detención)
 
 ## Firma y release
 
