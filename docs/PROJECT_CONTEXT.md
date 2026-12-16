@@ -1,6 +1,9 @@
 # Contexto de DeepSource
 
-DeepSource 1.3.0 se compiló y desplegó desde el commit `33a5b6d` de la rama `eft`. El tag publicado `v1.3.0` apunta a `b414f16`, cuyo único cambio respecto de `33a5b6d` afecta a los tres documentos de entrega. La app usa el paquete `cl.duoc.deepsource`, `versionCode 4`, API mínima 24 y objetivo 35. [Comparación de commits](https://github.com/Nxcho777/DeepSource-LMJJ/compare/33a5b6d...v1.3.0) · [Configuración de Android](../app/build.gradle.kts) · [Publicación v1.3.0](https://github.com/Nxcho777/DeepSource-LMJJ/releases/tag/v1.3.0)
+La versión Android vigente es 1.4.0 (`versionCode 5`), publicada bajo el tag `v1.4.0` en el commit `01c2085`. Los microservicios conservan las revisiones de producción documentadas anteriormente.
+
+
+DeepSource 1.3.0 se compiló y desplegó desde el commit `33a5b6d` de la rama `eft`. El tag publicado `v1.3.0` apunta a `b414f16`, cuyo único cambio respecto de `33a5b6d` afecta a los tres documentos de entrega. La APK histórica 1.3.0 usa el paquete `cl.duoc.deepsource`, `versionCode 4`, API mínima 24 y objetivo 35. [Comparación de commits](https://github.com/Nxcho777/DeepSource-LMJJ/compare/33a5b6d...v1.3.0) · [Configuración de Android](../app/build.gradle.kts) · [Publicación v1.3.0](https://github.com/Nxcho777/DeepSource-LMJJ/releases/tag/v1.3.0)
 
 | Zona | Dónde mirar | Responsabilidad |
 | --- | --- | --- |
@@ -31,6 +34,10 @@ El guardado conserva un UUID estable para recuperar operaciones interrumpidas si
 | Comprobación | Resultado |
 | --- | --- |
 | Pruebas JVM Android | 86 aprobadas, sin fallos, errores ni omisiones. |
+| Cobertura de lógica escrita | 86,10 % (2398/2785 líneas). |
+| Cobertura global | 61,09 % (4988/8165 líneas). |
+| Pruebas de microservicios | 14 de Projects y 6 de Tasks aprobadas. |
+| GitHub Actions en eft | [Auditoría #10 aprobada](https://github.com/Nxcho777/DeepSource-LMJJ/actions/runs/49771923677). |
 | Lint Release | Aprobado. |
 | Compilación de instrumentación | Aprobada. |
 | Instrumentación dirigida al widget | Cuatro casos aprobados en Android API 37 durante la revisión técnica. |
@@ -64,4 +71,7 @@ El registro de despliegue del 15 de diciembre de 2026 (hora de Santiago) asignó
 
 - Se conservaron las URL, IAM, las identidades de ejecución, App Check en `observe`, FCM habilitado y la plantilla 34 de Remote Config con su ETag. Se comprobó el par HTTPS firmado con la clave pública incluida en la APK. Los servicios mantuvieron 1 vCPU, 1 GiB, concurrencia 8 y máximo una instancia por servicio. Las sondas sin token o con token inválido devolvieron HTTP 401 con `X-DeepSource-Service` y sin redirecciones. El registro local queda en `build/cloud-run/deploy-33a5b6d-20261215-224723/despliegue.md`.
 - Tras actualizar a la APK definitiva, la sesión existente obtuvo HTTP 200 en cuenta, catálogo e historial de Projects y en catálogo y tareas de un proyecto de Tasks. Cloud Logging atribuyó las lecturas a las revisiones de la tabla. El registro local queda en `build/release/verification-33a5b6d-20261215-230125/app-smoke.json`. [Verificación de la APK](../RELEASE.md#verificación-de-la-apk-publicada)
-- GitHub distribuye `DeepSource.apk` y `SHA256SUMS.txt` como archivos del release `v1.3.0`. [Descarga directa](https://github.com/Nxcho777/DeepSource-LMJJ/releases/download/v1.3.0/DeepSource.apk) · [Publicación](https://github.com/Nxcho777/DeepSource-LMJJ/releases/tag/v1.3.0)
+- GitHub distribuyó `DeepSource.apk` y `SHA256SUMS.txt` como archivos del release histórico `v1.3.0`. [Descarga directa](https://github.com/Nxcho777/DeepSource-LMJJ/releases/download/v1.3.0/DeepSource.apk) · [Publicación](https://github.com/Nxcho777/DeepSource-LMJJ/releases/tag/v1.3.0)
+
+
+La distribución vigente de Android es [DeepSource 1.4.0](https://github.com/Nxcho777/DeepSource-LMJJ/releases/tag/v1.4.0).

@@ -1,10 +1,10 @@
 # DeepSource
 
-[**Descargar DeepSource 1.3.0 para Android (.apk firmada)**](https://github.com/Nxcho777/DeepSource-LMJJ/releases/download/v1.3.0/DeepSource.apk)
+[**Descargar DeepSource 1.4.0 para Android (.apk firmada)**](https://github.com/Nxcho777/DeepSource-LMJJ/releases/download/v1.4.0/DeepSource.apk)
 
 DeepSource organiza proyectos y tareas y registra horas mediante la aplicación Android o su widget. La app usa Kotlin, Jetpack Compose y Room. Dos servicios Spring Boot aplican las reglas del catálogo, el historial y el avance sobre Cloud Firestore. Firebase Authentication gestiona la identidad y Spring Security controla las operaciones del API.
 
-La APK publicada admite Android 7.0 (API 24) o posterior. Usa el paquete `cl.duoc.deepsource` y `versionCode 4`. [Publicación v1.3.0](https://github.com/Nxcho777/DeepSource-LMJJ/releases/tag/v1.3.0) · [Instalación](RELEASE.md#distribución-y-comprobación) · [Verificación de firma y SHA-256](RELEASE.md#verificación-de-la-apk-publicada)
+La APK publicada admite Android 7.0 (API 24) o posterior. Usa el paquete `cl.duoc.deepsource` y `versionCode 5`. [Publicación v1.4.0](https://github.com/Nxcho777/DeepSource-LMJJ/releases/tag/v1.4.0) · [Instalación](RELEASE.md#distribución-y-comprobación) · [Verificación de firma y SHA-256](RELEASE.md#verificación-de-deepsource-140)
 
 **Integrantes del EFT DSY1105:** José Dolorier, Jonathan Illanes, Matías Rojas y Lucas Saá. [Evidencia de colaboración](#colaboración)
 
@@ -91,6 +91,11 @@ Retrofit consulta los feriados de Chile en Nager.Date mediante `GET https://nage
 
 ## Pruebas
 
+DeepSource 1.4.0 registra 86 pruebas JVM de Android, 14 de Projects y 6 de Tasks aprobadas. JaCoCo acredita una cobertura del 86,10 % sobre las fuentes de lógica seleccionadas (2398/2785 líneas) y del 61,09 % global (4988/8165 líneas).
+
+[Auditoría de seguridad aprobada en eft](https://github.com/Nxcho777/DeepSource-LMJJ/actions/runs/49771923677).
+
+
 ```powershell
 .\gradlew.bat -p backend/projects test bootJar
 .\gradlew.bat -p backend/tasks test bootJar
@@ -131,7 +136,7 @@ Projects y Tasks se desplegaron en Cloud Run Santiago. Auth, Firestore, FCM y Re
 
 ## Firma y release
 
-La APK se compiló desde `33a5b6d`. El tag `v1.3.0` apunta a `b414f16`, que solo cambia documentación. El JKS original está bajo custodia privada, fuera del repositorio y de los artefactos públicos. El operador autorizado indica su ruta mediante `-Keystore` durante la firma. [Checksum publicado](https://github.com/Nxcho777/DeepSource-LMJJ/releases/download/v1.3.0/SHA256SUMS.txt) · [Procedimiento de firma](RELEASE.md#firma-y-artefactos)
+La APK 1.4.0 corresponde al código Android integrado mediante el PR #4. El tag `v1.4.0` apunta a `01c2085`. El JKS original está bajo custodia privada, fuera del repositorio y de los artefactos públicos. El operador autorizado indica su ruta mediante `-Keystore` durante la firma. [Checksum publicado](https://github.com/Nxcho777/DeepSource-LMJJ/releases/download/v1.4.0/SHA256SUMS.txt) · [Procedimiento de firma](RELEASE.md#firma-y-artefactos)
 
 ## Colaboración
 
