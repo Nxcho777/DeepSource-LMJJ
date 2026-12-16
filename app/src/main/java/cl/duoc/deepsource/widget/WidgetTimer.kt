@@ -8,8 +8,14 @@ internal class WidgetTimer(uid: String?) {
     private fun prefs(context: Context) = context.getSharedPreferences("deepsource_widget_timer_$accountKey", Context.MODE_PRIVATE)
     private fun key(id: Int, name: String) = "$id.$name"
     fun isDetail(context: Context,id: Int) = prefs(context).getBoolean(key(id,"detail"),false)
-    fun showDetail(context: Context,id: Int) { prefs(context).edit().putBoolean(key(id,"detail"),true).apply() }
-    fun showList(context: Context,id: Int) { prefs(context).edit().putBoolean(key(id,"detail"),false).apply() }
+    fun isTaskPicker(context: Context, id: Int) = prefs(context).getBoolean(key(id,"taskPicker"),false)
+    fun showTaskPicker(context: Context, id: Int, show: Boolean) {
+        prefs(context).edit().putBoolean(key(id,"taskPicker"),show).apply()
+    }
+    fun canPickTask(context: Context, id: Int) = project(context,id) != null &&
+        status(context,id) == "ready" && elapsed(context,id) == 0L
+    fun showDetail(context: Context,id: Int) { prefs(context).edit().putBoolean(key(id,"detail"),true).remove(key(id,"taskPicker")).apply() }
+    fun showList(context: Context,id: Int) { prefs(context).edit().putBoolean(key(id,"detail"),false).remove(key(id,"taskPicker")).apply() }
     fun project(context: Context, id: Int) = prefs(context).getString(key(id,"project"), null)
     fun taskId(context: Context, id: Int) = prefs(context).getString(key(id, "taskId"), null)
     fun taskName(context: Context, id: Int) = prefs(context).getString(key(id, "taskName"), "Seleccionar tarea") ?: "Seleccionar tarea"
@@ -32,7 +38,7 @@ internal class WidgetTimer(uid: String?) {
     fun select(context: Context, id: Int, projectId: String, projectName: String, iconIndex: Int) {
         prefs(context).edit().putString(key(id,"project"),projectId).putString(key(id,"name"),projectName).putInt(key(id,"iconIndex"),iconIndex)
             .remove(key(id,"saveFailed")).remove(key(id,"taskId")).remove(key(id,"taskName"))
-            .putBoolean(key(id,"detail"),true).putString(key(id,"status"),"ready").putLong(key(id,"accumulated"),0L).apply()
+            .putBoolean(key(id,"detail"),true).remove(key(id,"taskPicker")).putString(key(id,"status"),"ready").putLong(key(id,"accumulated"),0L).apply()
     }
     fun selectOrRestore(context: Context, id: Int, projectId: String, projectName: String, iconIndex: Int) {
         val current = project(context,id)
@@ -102,6 +108,6 @@ internal class WidgetTimer(uid: String?) {
         if (current != null) prefs(context).edit().remove(key(id,"saved.$current"))
             .remove(key(id,"savedTask.$current")).remove(key(id,"savedTaskName.$current")).apply()
         prefs(context).edit().remove(key(id,"project")).remove(key(id,"name"))
-            .remove(key(id,"saveFailed")).remove(key(id,"status")).remove(key(id,"taskId")).remove(key(id,"taskName")).remove(key(id,"iconIndex")).remove(key(id,"detail")).remove(key(id,"accumulated")).apply()
+            .remove(key(id,"saveFailed")).remove(key(id,"status")).remove(key(id,"taskId")).remove(key(id,"taskName")).remove(key(id,"iconIndex")).remove(key(id,"detail")).remove(key(id,"taskPicker")).remove(key(id,"accumulated")).apply()
     }
 }

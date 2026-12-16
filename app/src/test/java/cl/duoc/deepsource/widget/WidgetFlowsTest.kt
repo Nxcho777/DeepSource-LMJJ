@@ -104,7 +104,7 @@ class WidgetFlowsTest {
         }
         fun view(id: Int): View = host.getViewFor(widget).findViewById(id)
 
-        resize(280, 240)
+        resize(360, 240)
         assertEquals(View.VISIBLE, view(R.id.widget_selected_icon_spacious).visibility)
         assertEquals(2, (view(R.id.widget_selected_name_spacious) as TextView).maxLines)
         assertEquals(View.VISIBLE, view(R.id.widget_timer_status).visibility)
@@ -115,7 +115,7 @@ class WidgetFlowsTest {
         assertEquals(View.VISIBLE, view(R.id.widget_selected_name).visibility)
         assertEquals(1, (view(R.id.widget_selected_name) as TextView).maxLines)
         assertEquals(View.VISIBLE, view(R.id.widget_timer_status).visibility)
-        assertEquals(0, view(R.id.widget_clock_panel).paddingTop)
+        assertEquals((2 * app.resources.displayMetrics.density).toInt(), view(R.id.widget_clock_panel).paddingTop)
         timer.clear(app, widget)
     }
 

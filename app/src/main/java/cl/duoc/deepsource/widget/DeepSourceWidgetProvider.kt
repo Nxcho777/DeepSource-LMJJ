@@ -30,6 +30,10 @@ import java.time.Clock
 import java.time.ZoneId
 import kotlinx.coroutines.runBlocking
 
+internal fun useExpandedWidgetTimer(context: Context, minWidth: Int, minHeight: Int): Boolean {
+    val scale = context.resources.configuration.fontScale.coerceAtLeast(1f)
+    return minWidth >= 280 * scale && minHeight >= 190 * scale
+}
 internal fun styleWidgetTimer(
     context: Context,
     views: RemoteViews,
@@ -40,8 +44,9 @@ internal fun styleWidgetTimer(
     status: String
 ) {
     val fontScale = context.resources.configuration.fontScale.coerceAtLeast(1f)
-    val compact = minHeight < 205 * fontScale
-    val spacious = minHeight >= 240 * fontScale && minWidth >= 250 * fontScale
+    val expanded = useExpandedWidgetTimer(context, minWidth, minHeight)
+    val compact = minHeight < 160 * fontScale || minWidth < 260 * fontScale
+    val spacious = minHeight >= 235 * fontScale && minWidth >= 340 * fontScale
     val iconView = if (spacious) R.id.widget_selected_icon_spacious else R.id.widget_selected_icon
     val nameView = if (spacious) R.id.widget_selected_name_spacious else R.id.widget_selected_name
     listOf(
@@ -53,27 +58,32 @@ internal fun styleWidgetTimer(
     }
     val density = context.resources.displayMetrics.density
     fun dp(value: Int) = (value * density).toInt()
-    val padded = spacious && minHeight >= 260 * fontScale
-    val clockVerticalPadding = dp(if (padded) 4 else 0)
-    val clockHorizontalPadding = dp(9)
     views.setViewPadding(R.id.widget_timer_root, dp(11), dp(if (compact) 2 else 5), dp(11), dp(if (compact) 3 else 6))
-    views.setViewPadding(R.id.widget_selected_project, 0, 0, 0, dp(if (padded) 3 else 1))
-    views.setViewPadding(R.id.widget_clock_panel, clockHorizontalPadding, clockVerticalPadding,
-        clockHorizontalPadding, clockVerticalPadding)
-    views.setViewPadding(R.id.widget_timer_status, dp(12), dp(if (padded) 2 else 0), dp(12), dp(if (padded) 2 else 0))
-    views.setTextViewTextSize(nameView, TypedValue.COMPLEX_UNIT_SP,
-        if (compact) 15f else if (spacious) 21f else 18f)
-    views.setTextViewTextSize(R.id.widget_timer, TypedValue.COMPLEX_UNIT_SP,
-        if (compact) 25f else if (spacious) 35f else 31f)
-    views.setTextViewTextSize(R.id.widget_timer_status, TypedValue.COMPLEX_UNIT_SP,
-        if (compact) 10f else 12f)
-    val buttonText = if (minWidth < 220) 11f else 13f
+    views.setViewPadding(R.id.widget_clock_panel, dp(3), dp(2), dp(3), dp(2))
+    if (expanded) {
+        views.setViewPadding(R.id.widget_controls_panel, 0, 0, 0, 0)
+        views.setViewPadding(R.id.widget_selected_project, dp(6), 0, dp(4), 0)
+        views.setViewPadding(R.id.widget_task_select, dp(12), dp(5), dp(12), dp(5))
+    }
+    val projectTypographyExpanded = expanded && android.os.Build.VERSION.SDK_INT >= 26
+    if (!projectTypographyExpanded) {
+        views.setTextViewTextSize(nameView, TypedValue.COMPLEX_UNIT_SP,
+            if (compact) 13f else if (expanded) 16f else if (spacious) 18f else 15f)
+    }
+    if (android.os.Build.VERSION.SDK_INT < 26) {
+        views.setTextViewTextSize(R.id.widget_timer, TypedValue.COMPLEX_UNIT_SP, if (compact) 19f else if (expanded) 32f else 24f)
+    }
+    views.setTextViewTextSize(R.id.widget_timer_status, TypedValue.COMPLEX_UNIT_SP, if (compact) 8f else if (expanded) 10f else 9f)
+    views.setTextViewTextSize(R.id.widget_task_name, TypedValue.COMPLEX_UNIT_SP,
+        if (compact) 10f else if (spacious || expanded) 13f else 12f)
+    val buttonText = if (minWidth < 275 * fontScale) 9f else if (spacious || expanded) 12f else 11f
     views.setTextViewTextSize(R.id.widget_start, TypedValue.COMPLEX_UNIT_SP, buttonText)
     views.setTextViewTextSize(R.id.widget_pause, TypedValue.COMPLEX_UNIT_SP, buttonText)
     views.setTextViewTextSize(R.id.widget_finish, TypedValue.COMPLEX_UNIT_SP, buttonText)
     views.setImageViewResource(iconView, icon)
     views.setTextViewText(nameView, projectName)
-    views.setTextViewText(R.id.widget_timer_status, status)
+    views.setTextViewText(R.id.widget_timer_status,
+        if (status in setOf("LISTO", "EN CURSO", "EN PAUSA")) "● $status" else status)
 }
 
 internal fun widgetAccount(context: Context): User? =
@@ -91,6 +101,9 @@ class DeepSourceWidgetProvider internal constructor(
         private const val ACTION_SELECT = "cl.duoc.deepsource.widget.SELECT"
         private const val ACTION_OPEN_REGISTER = "cl.duoc.deepsource.widget.OPEN_REGISTER"
         private const val ACTION_NEXT_TASK = "cl.duoc.deepsource.widget.NEXT_TASK"
+        private const val ACTION_OPEN_TASKS = "cl.duoc.deepsource.widget.OPEN_TASKS"
+        private const val ACTION_PICK_TASK = "cl.duoc.deepsource.widget.PICK_TASK"
+        private const val ACTION_CLOSE_TASKS = "cl.duoc.deepsource.widget.CLOSE_TASKS"
         private const val ACTION_START = "cl.duoc.deepsource.widget.START"
         private const val ACTION_PAUSE = "cl.duoc.deepsource.widget.PAUSE"
         private const val ACTION_FINISH = "cl.duoc.deepsource.widget.FINISH"
@@ -181,7 +194,7 @@ class DeepSourceWidgetProvider internal constructor(
                 data=Uri.parse("deepsource://timer/$widgetId/$kind/${Uri.encode(uid.orEmpty())}")
             }
             return PendingIntent.getBroadcast(context,widgetId*17+kind.hashCode(),intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or if (kind == ACTION_SELECT) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE)
+                PendingIntent.FLAG_UPDATE_CURRENT or if (kind == ACTION_SELECT || kind == ACTION_PICK_TASK) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE)
         }
 
         private fun updateWidget(context: Context, manager: AppWidgetManager, widgetId: Int, account: User? = widgetAccount(context)) {
@@ -189,12 +202,36 @@ class DeepSourceWidgetProvider internal constructor(
             val selected=timer.project(context,widgetId)
             val detail=account?.role?.canRegisterTime == true && selected!=null && timer.isDetail(context,widgetId)
             // Dos layouts separados: Android nunca puede dibujar la lista detrás del reloj.
-            val views=RemoteViews(context.packageName,
-                if(detail) R.layout.widget_deepsource_timer else R.layout.widget_deepsource)
+            val picking = detail && timer.isTaskPicker(context, widgetId) && timer.canPickTask(context, widgetId)
+            val views=RemoteViews(context.packageName, when {
+                picking -> R.layout.widget_deepsource_tasks
+                detail -> {
+                    val timerOptions = manager.getAppWidgetOptions(widgetId)
+                    if (useExpandedWidgetTimer(context,
+                            timerOptions.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250),
+                            timerOptions.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 180)))
+                        R.layout.widget_deepsource_timer_expanded
+                    else R.layout.widget_deepsource_timer
+                }
+                else -> R.layout.widget_deepsource
+            })
 
-            if(detail) {
+            if(picking) {
+                val service = Intent(context, DeepSourceWidgetService::class.java).apply {
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+                    putExtra(ACCOUNT, account?.id)
+                    putExtra("widget_tasks_mode", true)
+                    putExtra("widget_project_id", selected)
+                    data = Uri.parse("deepsource://widget/tasks/$widgetId/${Uri.encode(account?.id.orEmpty())}/${Uri.encode(selected.orEmpty())}")
+                }
+                views.setRemoteAdapter(R.id.widget_task_list, service)
+                views.setEmptyView(R.id.widget_task_list, R.id.widget_task_empty)
+                views.setPendingIntentTemplate(R.id.widget_task_list, action(context, widgetId, ACTION_PICK_TASK, account?.id))
+                views.setOnClickPendingIntent(R.id.widget_task_back, action(context, widgetId, ACTION_CLOSE_TASKS, account?.id))
+                views.setTextViewText(R.id.widget_task_project, timer.name(context, widgetId))
+            } else if(detail) {
                 views.setOnClickPendingIntent(R.id.widget_back,action(context,widgetId,ACTION_BACK, account?.id))
-                views.setOnClickPendingIntent(R.id.widget_task_select,action(context,widgetId,ACTION_NEXT_TASK, account?.id))
+
                 views.setOnClickPendingIntent(R.id.widget_start,action(context,widgetId,ACTION_START, account?.id))
                 views.setOnClickPendingIntent(R.id.widget_pause,action(context,widgetId,ACTION_PAUSE, account?.id))
                 views.setOnClickPendingIntent(R.id.widget_finish,action(context,widgetId,ACTION_FINISH, account?.id))
@@ -226,7 +263,7 @@ class DeepSourceWidgetProvider internal constructor(
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                 )
             }
-            if(detail) {
+            if(detail && !picking) {
                 val status=timer.status(context,widgetId)
                 val elapsed=timer.elapsed(context,widgetId)
                 // El fondo Aurora animado vive detrás del contenido en el XML,
@@ -236,23 +273,42 @@ class DeepSourceWidgetProvider internal constructor(
                 val minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 180)
                 val minWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250)
                 val statusText = when (status) {
-                    "running" -> "En progreso"
-                    "paused" -> if (timer.saveFailed(context, widgetId)) "No se guardó. Reintenta." else "En pausa"
+                    "running" -> "EN CURSO"
+                    "paused" -> if (timer.saveFailed(context, widgetId)) "No se guardó.\nReintenta." else "EN PAUSA"
                     "saving" -> "Guardando…"
-                    else -> "Listo para iniciar"
+                    else -> "LISTO"
                 }
                 styleWidgetTimer(context, views, minWidth, minHeight,
                     ProjectIcons.resource(timer.iconIndex(context,widgetId)), timer.name(context,widgetId), statusText)
-                views.setTextViewText(R.id.widget_task_select, "Tarea: " + timer.taskName(context,widgetId) + "  ›")
+                views.setTextViewText(R.id.widget_task_name, timer.taskName(context,widgetId))
+                val canPick = timer.canPickTask(context,widgetId)
+                views.setViewVisibility(R.id.widget_task_arrow, if (canPick) View.VISIBLE else View.INVISIBLE)
+                views.setOnClickPendingIntent(R.id.widget_task_select,
+                    if (canPick) action(context,widgetId,ACTION_OPEN_TASKS,account?.id) else null)
+                views.setContentDescription(R.id.widget_task_select,
+                    if (canPick) "Seleccionar tarea" else "Tarea de la sesión actual")
                 views.setChronometer(R.id.widget_timer,SystemClock.elapsedRealtime()-elapsed,null,status=="running")
+                views.setViewVisibility(R.id.widget_timer_ring, if (status == "running") View.VISIBLE else View.GONE)
+                views.setViewVisibility(R.id.widget_timer_ring_static, View.VISIBLE)
+                views.setImageViewResource(R.id.widget_timer_ring_static,
+                    if (status == "paused") R.drawable.widget_timer_ring_paused else R.drawable.widget_timer_ring_idle)
+                views.setTextColor(R.id.widget_timer_status, when (status) {
+                    "running" -> android.graphics.Color.parseColor("#29D5C9")
+                    "paused" -> android.graphics.Color.parseColor("#D6AB68")
+                    else -> android.graphics.Color.parseColor("#95AFBF")
+                })
                 val ready=status=="ready" || status=="saving"
                 views.setViewVisibility(R.id.widget_start,if(ready) View.VISIBLE else View.GONE)
                 views.setViewVisibility(R.id.widget_timer_actions,if(ready) View.GONE else View.VISIBLE)
-                views.setTextViewText(R.id.widget_pause,if(status=="paused") "▶  Reanudar" else "Ⅱ  Pausar")
+                views.setTextViewText(R.id.widget_pause,if(status=="paused") "▶ Reanudar" else "Ⅱ Pausar")
+                views.setInt(R.id.widget_pause,"setBackgroundResource",
+                    if(status=="paused") R.drawable.widget_timer_button_resume else R.drawable.widget_timer_button_primary)
+                views.setTextViewText(R.id.widget_finish,"■ Finalizar")
                 if(status=="saving") views.setTextViewText(R.id.widget_start,"Guardando…")
             }
             manager.updateAppWidget(widgetId,views)
-            if(!detail) manager.notifyAppWidgetViewDataChanged(widgetId,R.id.widget_projects)
+            if(picking) manager.notifyAppWidgetViewDataChanged(widgetId,R.id.widget_task_list)
+            else if(!detail) manager.notifyAppWidgetViewDataChanged(widgetId,R.id.widget_projects)
         }
     }
 
@@ -354,7 +410,41 @@ class DeepSourceWidgetProvider internal constructor(
                 }.start()
                 return
             }
+            ACTION_OPEN_TASKS -> {
+                if (!timer.isDetail(context,id) || !timer.canPickTask(context,id)) return
+                timer.showTaskPicker(context,id,true)
+            }
+            ACTION_CLOSE_TASKS -> timer.showTaskPicker(context,id,false)
+            ACTION_PICK_TASK -> {
+                if (!timer.isDetail(context,id) || !timer.isTaskPicker(context,id) || !timer.canPickTask(context,id)) return
+                val project = timer.project(context,id) ?: return
+                if (intent.getStringExtra("widget_project_id") != project) return
+                val taskId = intent.getStringExtra("widget_task_id") ?: return
+                val pending = goAsync()
+                Thread {
+                    val chosen = try {
+                        runBlocking { repository.getTasks(project).firstOrNull { it.id == taskId } }
+                    } catch (error: Exception) {
+                        Log.e("DeepSourceWidget", "No se pudo seleccionar la tarea", error)
+                        null
+                    }
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        try {
+                            if (chosen != null && stillActive() && timer.project(context,id) == project &&
+                                timer.isDetail(context,id) && timer.isTaskPicker(context,id) && timer.canPickTask(context,id)) {
+                                timer.setTask(context,id,chosen.id,chosen.name)
+                                timer.showTaskPicker(context,id,false)
+                            }
+                            updateWidget(context,manager,id,accountFor(context))
+                        } finally {
+                            pending.finish()
+                        }
+                    }
+                }.start()
+                return
+            }
             ACTION_NEXT_TASK -> {
+                if (timer.isTaskPicker(context,id)) return
                 if (timer.status(context,id) == "running" || timer.status(context,id) == "saving" ||
                     timer.elapsed(context,id) > 0L) return
                 val project = timer.project(context,id) ?: return
@@ -362,7 +452,7 @@ class DeepSourceWidgetProvider internal constructor(
                 Thread {
                     try {
                         val tasks = runBlocking { repository.getTasks(project) }
-                        if (stillActive() && tasks.isNotEmpty()) {
+                        if (stillActive() && tasks.isNotEmpty() && timer.project(context,id) == project && !timer.isTaskPicker(context,id) && timer.canPickTask(context,id)) {
                             val current = tasks.indexOfFirst { it.id == timer.taskId(context,id) }
                             val next = tasks[(current + 1) % tasks.size]
                             timer.setTask(context,id,next.id,next.name)
@@ -377,6 +467,7 @@ class DeepSourceWidgetProvider internal constructor(
                 return
             }
             ACTION_START -> {
+                if (timer.isTaskPicker(context,id)) return
                 if (timer.taskId(context,id) == null) {
                     val project = timer.project(context,id) ?: return
                     val pending = goAsync()
@@ -384,7 +475,7 @@ class DeepSourceWidgetProvider internal constructor(
                         try {
                             val tasks = runBlocking { repository.getTasks(project) }
                             val chosen = tasks.firstOrNull()
-                            if (chosen != null && stillActive()) {
+                            if (chosen != null && stillActive() && timer.project(context,id) == project && !timer.isTaskPicker(context,id) && timer.status(context,id) == "ready") {
                                 timer.setTask(context,id,chosen.id,chosen.name)
                                 timer.start(context,id)
                             }
@@ -397,11 +488,12 @@ class DeepSourceWidgetProvider internal constructor(
                 }
                 timer.start(context,id)
             }
-            ACTION_PAUSE -> if(timer.status(context,id)=="running") timer.pause(context,id)
+            ACTION_PAUSE -> if(timer.isTaskPicker(context,id)) return
+                else if(timer.status(context,id)=="running") timer.pause(context,id)
                 else timer.start(context,id)
             ACTION_BACK -> timer.showList(context,id)
             ACTION_FINISH -> {
-                if(timer.status(context,id)=="saving") return
+                if(timer.isTaskPicker(context,id) || timer.status(context,id)=="saving") return
                 val project=timer.project(context,id) ?: return
                 val elapsed=timer.elapsed(context,id)
                 timer.finish(context,id)
