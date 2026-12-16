@@ -37,15 +37,17 @@ El guardado conserva un UUID estable para recuperar operaciones interrumpidas si
 | Cobertura de lógica escrita | 86,10 % (2398/2785 líneas). |
 | Cobertura global | 61,09 % (4988/8165 líneas). |
 | Pruebas de microservicios | 14 de Projects y 6 de Tasks aprobadas. |
-| GitHub Actions en eft | [Auditoría #10 aprobada](https://github.com/Nxcho777/DeepSource-LMJJ/actions/runs/49771923677). |
+| GitHub Actions en eft | [Auditoría #11 aprobada](https://github.com/Nxcho777/DeepSource-LMJJ/actions/runs/49777853782). |
 | Lint Release | Aprobado. |
 | Compilación de instrumentación | Aprobada. |
 | Instrumentación dirigida al widget | Cuatro casos aprobados en Android API 37 durante la revisión técnica. |
-| Dispositivo físico | Actualización firmada y comprobación funcional y visual del widget en Samsung Galaxy A14 5G. |
+| Dispositivo físico | Actualización firmada en Samsung Galaxy A14 5G. El operador comprobó el acceso al catálogo e historial, registro de horas desde la aplicación y el widget, notificaciones nativas y sincronización tras recuperar la conexión, sin duplicados. |
 | Instrumentación general | 31 de 37 casos aprobados durante la revisión técnica. Los seis fallos también se reprodujeron en el commit base 9e9aeda de eft. |
 
 La actualización conserva la infraestructura de producción y los contratos REST existentes. Los resultados históricos de cobertura y backend corresponden a las ejecuciones documentadas a continuación.
 ## Estado de validación
+
+### Evidencias históricas de DeepSource 1.3.0
 
 | Alcance | Resultado registrado |
 | --- | --- |
@@ -53,7 +55,7 @@ La actualización conserva la infraestructura de producción y los contratos RES
 | Regresión en Windows con JDK 17 y Firebase Emulator Suite | Android aprobó 78 casos con los SDK instrumentados locales. JaCoCo registró **85,44 %** de líneas en las fuentes de lógica seleccionadas (2106/2465) y **59,70 %** global, incluido Compose (4663/7811). El informe local queda en `app/build/reports/coverage/test/debug/report.xml`. Projects y Tasks aprobaron 14 y 6 casos. La prueba HTTP comprobó los cuatro roles, la denegación de acceso directo a Firestore, la idempotencia y la persistencia tras reiniciar ambos servicios. [Medición de cobertura](../scripts/Measure-AndroidCoverage.ps1) · [Prueba de persistencia](../scripts/Test-BackendPersistence.ps1) |
 | APK de `33a5b6d` | Pasaron `:app:lintVitalRelease` y `:app:assembleRelease` en Windows con JDK 17. Se verificaron paquete, versión, firma v2, continuidad del certificado y SHA-256. Pasó la actualización en un teléfono con Android 15. [Verificación del artefacto publicado](../RELEASE.md#verificación-de-la-apk-publicada) |
 
-La ejecución completa de instrumentación del árbol de entrega y la aceptación integral de la APK en un dispositivo físico siguen pendientes de evidencia. La instalación probada fue una actualización y las lecturas autenticadas se detallan en el apartado de producción. Queda por acreditar la instalación limpia, los flujos de correo, escritura y reconciliación offline, y la recepción de FCM. [Procedimiento de aceptación](../RELEASE.md#distribución-y-comprobación) · [Matriz EFT](CLOUD_RUN_AUDIT.md#cumplimiento-del-eft-dsy1105)
+La versión 1.4.0 amplía las evidencias anteriores con pruebas funcionales realizadas por el operador en un dispositivo físico. La instalación limpia y la recepción efectiva de FCM requieren una comprobación específica. [Procedimiento de aceptación](../RELEASE.md#distribución-y-comprobación) · [Matriz EFT](CLOUD_RUN_AUDIT.md#cumplimiento-del-eft-dsy1105)
 
 ### Regresiones corregidas antes de la entrega
 

@@ -8,6 +8,20 @@ La APK publicada admite Android 7.0 (API 24) o posterior. Usa el paquete `cl.duo
 
 **Integrantes del EFT DSY1105:** José Dolorier, Jonathan Illanes, Matías Rojas y Lucas Saá. [Evidencia de colaboración](#colaboración)
 
+## Contenido
+
+- [Funcionalidades](#funcionalidades-e-interfaz)
+- [Tecnologías](#tecnologías)
+- [Arquitectura](#arquitectura-acceso-y-persistencia)
+- [Instalación y ejecución local](#entorno-local)
+- [Endpoints propios](#endpoints-propios)
+- [API externa](#api-externa)
+- [Pruebas y cobertura](#pruebas)
+- [Producción](#controles-de-producción)
+- [Firma y distribución](#firma-y-release)
+- [Documentación técnica](#documentación-técnica)
+- [Colaboración](#colaboración)
+
 ## Funcionalidades e interfaz
 
 - **Cuenta y administración.** Registro, verificación de correo, inicio de sesión, recuperación de contraseña y edición de perfil. El directorio para administradores permite gestionar roles y asignaciones.
@@ -17,39 +31,20 @@ La APK publicada admite Android 7.0 (API 24) o posterior. Usa el paquete `cl.duo
 - **Interfaz adaptable.** La navegación respeta los márgenes del sistema. Los formularios y diálogos se adaptan al teclado y al espacio disponible, con desplazamiento para el contenido y acciones que pueden ocupar varias líneas. Crear y Guardar usan turquesa sólido, Editar y Eliminar conservan acciones diferenciadas dentro de las tarjetas y la confirmación destructiva usa rojo sólido. Los diálogos conservan el desenfoque híbrido y el oscurecimiento del fondo.
 - **Estados de carga.** La caché del usuario permanece visible durante la actualización. La carga inicial sin datos muestra un esqueleto animado.
 
-## Entorno local
+## Tecnologías
 
-Usa JDK 17 para Gradle y Android Studio, Android SDK 35, un emulador Android y Node.js 24. Firebase CLI 15.39.0 ejecuta Firestore Emulator con JDK 21. El proyecto incluye Gradle Wrapper.
-
-Desde la raíz, abre una terminal dedicada a Firebase Emulator Suite. Sustituye la ruta de ejemplo por la de tu JDK 21. Usa otras terminales con JDK 17 para los builds Spring y Android.
-
-```powershell
-$env:JAVA_HOME = 'C:\ruta\jdk-21'
-$env:Path = "$env:JAVA_HOME\bin;$env:Path"
-npx.cmd --yes --package firebase-tools@15.39.0 firebase emulators:start --only auth,firestore --project demo-deepsource
-```
-
-En otras dos terminales, define las variables y ejecuta un servicio en cada una.
-
-```powershell
-$env:FIREBASE_PROJECT_ID = 'demo-deepsource'
-$env:FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099'
-$env:FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080'
-.\gradlew.bat -p backend/projects bootRun
-# En la otra terminal, repetir las variables y ejecutar:
-# .\gradlew.bat -p backend/tasks bootRun
-```
-
-Abre `app` en la variante `debug` desde Android Studio. El emulador Android alcanza al host por `10.0.2.2`. La app usa Auth en el puerto 9099, proyectos en 8081 y tareas en 8082. Los servicios y la consola de Auth escuchan en loopback. En un dispositivo USB, utiliza `adb reverse` para los tres puertos y compila con las propiedades siguientes.
-
-```powershell
-adb reverse tcp:9099 tcp:9099
-adb reverse tcp:8081 tcp:8081
-adb reverse tcp:8082 tcp:8082
-.\gradlew.bat :app:assembleDebug '-PDS_AUTH_EMULATOR_HOST=127.0.0.1' '-PDS_DEBUG_PROJECTS_URL=http://127.0.0.1:8081/' '-PDS_DEBUG_TASKS_URL=http://127.0.0.1:8082/'
-```
-
-Registra una cuenta en la app. Las acciones de correo generadas por Auth Emulator aparecen en la terminal del emulador. Abre el enlace de verificación o recuperación en el navegador y vuelve a la app. La consola local está en `http://127.0.0.1:4000/auth`.
+| Componente | Tecnologías |
+| --- | --- |
+| Aplicación móvil | Kotlin, Jetpack Compose, Material 3 |
+| Arquitectura Android | ViewModel, StateFlow, Navigation Compose |
+| Persistencia local | Room, SQLite |
+| Sincronización | WorkManager, Retrofit, OkHttp |
+| Backend | Java 17, Spring Boot, Spring Security |
+| Identidad | Firebase Authentication |
+| Base de datos remota | Cloud Firestore |
+| Servicios adicionales | Firebase Cloud Messaging, Remote Config, App Check |
+| Infraestructura | Docker, Google Cloud Run, Artifact Registry |
+| Calidad y seguridad | JUnit, Robolectric, JaCoCo, Gitleaks, OSV, GitHub Actions |
 
 ## Arquitectura, acceso y persistencia
 
@@ -89,11 +84,45 @@ En Android, `ADMIN` accede a **Perfil → Administrar usuarios**. El directorio 
 
 Retrofit consulta los feriados de Chile en Nager.Date mediante `GET https://nagerholidays.com/api/v4/Holidays/CL/{year}`. El calendario sigue disponible si la consulta falla. [Cliente HTTP Android](app/src/main/java/cl/duoc/deepsource/data/remote/CatalogApi.kt)
 
+## Entorno local
+
+Usa JDK 17 para Gradle y Android Studio, Android SDK 35, un emulador Android y Node.js 24. Firebase CLI 15.39.0 ejecuta Firestore Emulator con JDK 21. El proyecto incluye Gradle Wrapper.
+
+Desde la raíz, abre una terminal dedicada a Firebase Emulator Suite. Sustituye la ruta de ejemplo por la de tu JDK 21. Usa otras terminales con JDK 17 para los builds Spring y Android.
+
+```powershell
+$env:JAVA_HOME = 'C:\ruta\jdk-21'
+$env:Path = "$env:JAVA_HOME\bin;$env:Path"
+npx.cmd --yes --package firebase-tools@15.39.0 firebase emulators:start --only auth,firestore --project demo-deepsource
+```
+
+En otras dos terminales, define las variables y ejecuta un servicio en cada una.
+
+```powershell
+$env:FIREBASE_PROJECT_ID = 'demo-deepsource'
+$env:FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099'
+$env:FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080'
+.\gradlew.bat -p backend/projects bootRun
+# En la otra terminal, repetir las variables y ejecutar:
+# .\gradlew.bat -p backend/tasks bootRun
+```
+
+Abre `app` en la variante `debug` desde Android Studio. El emulador Android alcanza al host por `10.0.2.2`. La app usa Auth en el puerto 9099, proyectos en 8081 y tareas en 8082. Los servicios y la consola de Auth escuchan en loopback. En un dispositivo USB, utiliza `adb reverse` para los tres puertos y compila con las propiedades siguientes.
+
+```powershell
+adb reverse tcp:9099 tcp:9099
+adb reverse tcp:8081 tcp:8081
+adb reverse tcp:8082 tcp:8082
+.\gradlew.bat :app:assembleDebug '-PDS_AUTH_EMULATOR_HOST=127.0.0.1' '-PDS_DEBUG_PROJECTS_URL=http://127.0.0.1:8081/' '-PDS_DEBUG_TASKS_URL=http://127.0.0.1:8082/'
+```
+
+Registra una cuenta en la app. Las acciones de correo generadas por Auth Emulator aparecen en la terminal del emulador. Abre el enlace de verificación o recuperación en el navegador y vuelve a la app. La consola local está en `http://127.0.0.1:4000/auth`.
+
 ## Pruebas
 
 DeepSource 1.4.0 registra 86 pruebas JVM de Android, 14 de Projects y 6 de Tasks aprobadas. JaCoCo acredita una cobertura del 86,10 % sobre las fuentes de lógica seleccionadas (2398/2785 líneas) y del 61,09 % global (4988/8165 líneas).
 
-[Auditoría de seguridad aprobada en eft](https://github.com/Nxcho777/DeepSource-LMJJ/actions/runs/49771923677).
+[Auditoría de seguridad aprobada en eft](https://github.com/Nxcho777/DeepSource-LMJJ/actions/runs/49777853782).
 
 
 ```powershell
@@ -138,8 +167,19 @@ Projects y Tasks se desplegaron en Cloud Run Santiago. Auth, Firestore, FCM y Re
 
 La APK 1.4.0 corresponde al código Android integrado mediante el PR #4. El tag `v1.4.0` apunta a `01c2085`. El JKS original está bajo custodia privada, fuera del repositorio y de los artefactos públicos. El operador autorizado indica su ruta mediante `-Keystore` durante la firma. [Checksum publicado](https://github.com/Nxcho777/DeepSource-LMJJ/releases/download/v1.4.0/SHA256SUMS.txt) · [Procedimiento de firma](RELEASE.md#firma-y-artefactos)
 
+## Documentación técnica
+
+| Documento | Contenido |
+| --- | --- |
+| [Arquitectura y contexto](docs/PROJECT_CONTEXT.md) | Organización del código, componentes y validaciones. |
+| [Operación y release](RELEASE.md) | Compilación, firma, instalación y distribución. |
+| [Infraestructura Cloud Run](docs/CLOUD_RUN.md) | Aprovisionamiento, despliegue y recuperación. |
+| [Auditoría y cumplimiento](docs/CLOUD_RUN_AUDIT.md) | Diagnóstico técnico y matriz de cumplimiento del EFT. |
+| [Seguridad](docs/seguridad.md) | Controles, auditorías y protección de datos. |
+| [Firebase en producción](docs/firebase-produccion.md) | Configuración de identidad, datos y servicios. |
+
 ## Colaboración
 
-La planificación del equipo está en Trello. El historial de la entrega incluye, entre otros, los cambios de José Dolorier en el widget (`4ee8c3f`) y de Lucas Saá en perfiles y asignaciones (`33a5b6d`). En una copia local, `git shortlog -sn v1.3.0` muestra los commits por identidad de autor. [Historial de v1.3.0](https://github.com/Nxcho777/DeepSource-LMJJ/commits/v1.3.0/) · [Tablero Trello](https://trello.com/b/Et6gt57B/deepsourceapp)
+La planificación del equipo está en Trello. El historial de la entrega incluye, entre otros, los cambios de José Dolorier en el widget (`4ee8c3f`) y de Lucas Saá en perfiles y asignaciones (`33a5b6d`). En una copia local, `git shortlog -sn v1.4.0` muestra los commits por identidad de autor. [Historial de v1.4.0](https://github.com/Nxcho777/DeepSource-LMJJ/commits/v1.4.0/) · [Tablero Trello](https://trello.com/b/Et6gt57B/deepsourceapp)
 
 Para el cierre documental del EFT, queda completar la atribución de aportes por integrante y confirmar con el docente el canal para acreditar la ubicación privada del JKS, la conformidad del equipo de cuatro y la exclusividad del tema. Queda por confirmar la entrega grupal y los formularios individuales en AVA. [Matriz EFT](docs/CLOUD_RUN_AUDIT.md#cumplimiento-del-eft-dsy1105)

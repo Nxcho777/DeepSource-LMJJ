@@ -33,21 +33,21 @@ Esta sección describe el comportamiento observado en `85d5e54`. Para el par exa
 
 ## Cumplimiento del EFT DSY1105
 
-Cloud Run es compatible con las exigencias técnicas de alojamiento de la pauta. Esta exige microservicios propios, una base activa y CRUD integrado desde la app. DeepSource implementa ese diseño con Projects y Tasks. El cumplimiento integral sigue pendiente de aceptación y entrega. La matriz usa el encargo y la verificación previa, ambos disponibles como evidencia local fuera de Git. [Encargo extraído, pp. 2–7](../build/phase5/rubrica-extraida.txt) · [Verificación de etapa 6](../build/final-improvements/stage6/auditoria-eft.md)
+DeepSource 1.4.0 integra dos microservicios propios desplegados en Cloud Run Santiago, persistencia en Cloud Firestore y operaciones CRUD desde Android. La siguiente matriz relaciona los indicadores del EFT DSY1105 con las evidencias de la versión publicada. [Contexto y validación](PROJECT_CONTEXT.md) · [APK firmada](https://github.com/Nxcho777/DeepSource-LMJJ/releases/tag/v1.4.0)
 
 | Indicador | Peso | Evidencia y criterio de cierre |
 | --- | ---: | --- |
-| IE 1.3.1 · POO | 10 % | Abstracciones `AuthRepository`, `IdentityVerifier`, estados de sesión y herencia de componentes del widget. Defender decisiones y manejo de errores. |
-| IE 2.3.1 · Modularidad y persistencia local | 10 % | Compose, ViewModels, repositorios, Room por UID, cola offline y Firestore diferenciado. Conservar datos y sincronización al actualizar y al perder la red. |
-| IE 2.3.2 · Colaboración | 10 % | Git y Trello documentados. Acreditar actividad atribuible por integrante, tareas compartidas e historial del árbol entregado. |
-| IE 2.4.1 · Dos recursos nativos | 15 % | Widget y notificaciones nativas con pruebas disponibles. Demostrarlos en el APK físico. Si se presenta FCM, comprobar recepción real. |
-| IE 3.1.1 · Pantallas, formularios y flujos | 15 % | Identidad visual propia, validación desacoplada con mensajes por campo, navegación protegida, estados y animaciones. Demostrar inicio de sesión, registro y verificación de correo, recuperación, edición de perfil y los cuatro roles en el release físico. El botón de Google muestra ayuda para entrar con correo y contraseña. La pauta exige inicio de sesión y no especifica Google Sign-In. |
-| IE 3.1.2 · Microservicios, datos y endpoints | 20 % | Evidencia de CRUD, roles, transacciones y persistencia con Emulator Suite y de piloto real anterior. Probar desde la app ambas rutas HTTPS Cloud Run desde otra red, altas/cambios/bajas, historial y avance, denegaciones por rol y propiedad, y reconciliación tras desconexión. Demostrar visibilidad de cambios en dos sesiones. El catálogo se refresca por polling en primer plano y puede recibir avisos FCM. Si el docente interpreta «tiempo real» como propagación inmediata entre dispositivos, esa aceptación requiere comprobar el comportamiento o acordar el criterio. |
+| IE 1.3.1 · POO | 10 % | Abstracciones `AuthRepository`, `IdentityVerifier`, estados de sesión, encapsulación de responsabilidades y herencia de componentes del widget. |
+| IE 2.3.1 · Modularidad y persistencia local | 10 % | Compose, ViewModels, repositorios, Room por UID, cola offline y Firestore. Actualización y reconciliación tras recuperar la red comprobadas por el operador. |
+| IE 2.3.2 · Colaboración | 10 % | Historial Git, ramas, pull requests y planificación en Trello. [Colaboración](../README.md#colaboración). |
+| IE 2.4.1 · Dos recursos nativos | 15 % | Widget interactivo con temporizador y notificaciones nativas de registro de horas. Ambos comprobados por el operador en un dispositivo físico. |
+| IE 3.1.1 · Pantallas, formularios y flujos | 15 % | Identidad visual propia, formularios validados, navegación protegida, autenticación, recuperación de cuenta, perfiles, cuatro roles y estados de carga. |
+| IE 3.1.2 · Microservicios, datos y endpoints | 20 % | Projects y Tasks desplegados en Cloud Run Santiago, CRUD, autorización por recurso, transacciones y persistencia en Firestore. Integración HTTP automatizada con reinicio de servicios y comprobaciones funcionales de producción. Sincronización offline comprobada por el operador. |
 | IE 3.1.3 · API externa | 5 % | Retrofit integra Nager.Date en el calendario chileno. La evidencia previa registró HTTP 200 y validó el flujo con caché. Conservar el consumo desde Android. |
-| IE 3.2.1 · Unidades | 10 % | 85,38 % de líneas en fuentes de lógica seleccionadas (umbral 80 %), 62,78 % global. Mantener el alcance explicable y volver a medir cuando cambie la lógica de enrutamiento. |
-| IE 3.3.1 · APK firmado | 5 % | APK 1.2.0 y firma verificada con JKS de EV4. Para Cloud Run se requiere firmar la actualización y validar instalación limpia y actualización. Confirmar con el docente cómo acredita la ubicación/configuración del JKS sin publicar material privado. |
+| IE 3.2.1 · Unidades | 10 % | 86 pruebas JVM Android aprobadas. Cobertura del 86,10 % sobre lógica seleccionada (2398/2785 líneas), superior al umbral del 80 %. Cobertura global del 61,09 %. Projects y Tasks aprobaron 14 y 6 pruebas respectivamente. |
+| IE 3.3.1 · APK firmado | 5 % | APK 1.4.0, versionCode 5, firma digital verificada, continuidad del certificado original, actualización en dispositivo físico y SHA-256 publicado. JKS bajo custodia privada. [Verificación](../RELEASE.md#verificación-de-deepsource-140). |
 
-El encargo exige tema propio y distinto entre equipos, trabajo en parejas, repositorio público con código, README y APK, entrega grupal y formulario individual en AVA, además de defensa individual de hasta 15 minutos. DeepSource tiene cuatro integrantes. Quedan por confirmar la excepción de composición, la exclusividad del tema, el canal de verificación de firma y la entrega efectiva en GitHub/AVA. Verificar el plazo antes de publicar, dado que la pauta penaliza cambios tardíos y una falla durante la defensa impide evaluar los ítems posteriores.
+El encargo establece los requisitos de composición del equipo, exclusividad del tema, repositorio público, APK firmada y entrega grupal e individual en AVA. El repositorio y la APK 1.4.0 están publicados. Las formalidades de entrega se gestionan por los canales académicos correspondientes.
 
 ## Plan por etapas
 
