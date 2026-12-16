@@ -28,7 +28,8 @@ class DeepSourceWidgetService : RemoteViewsService() {
             return TaskListFactory(applicationContext,
                 intent.getStringExtra("widget_account"),
                 intent.getStringExtra("widget_project_id"),
-                intent.getIntExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID, -1))
+                intent.getIntExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID, -1),
+                intent.getStringExtra("widget_picker"))
         }
         return ProjectListFactory(applicationContext, intent.getStringExtra("widget_account"))
     }

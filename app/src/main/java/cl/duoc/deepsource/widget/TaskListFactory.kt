@@ -9,6 +9,8 @@ import android.util.Log
 import cl.duoc.deepsource.R
 import cl.duoc.deepsource.data.local.DeepSourceDatabase
 import cl.duoc.deepsource.data.repository.DeepSourceRepository
+import cl.duoc.deepsource.domain.model.ProjectTask
+import cl.duoc.deepsource.domain.model.User
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 
@@ -16,26 +18,30 @@ internal class TaskListFactory(
     private val context: Context,
     private val uid: String?,
     private val projectId: String?,
-    private val widgetId: Int
+    private val widgetId: Int,
+    private val pickerId: String?,
+    private val accountFor: (Context) -> User? = ::widgetAccount,
+    private val tasksFor: suspend (User, String) -> List<ProjectTask> = { account, project ->
+        DeepSourceRepository(DeepSourceDatabase.forAccount(context, account.id), account).getTasks(project)
+    }
 ) : RemoteViewsService.RemoteViewsFactory {
     private var tasks: List<Pair<String, String>> = emptyList()
     private val timer = WidgetTimer(uid)
 
     private fun allowed(): Boolean = uid != null && projectId != null && widgetId >= 0 &&
-        widgetAccount(context)?.let { it.id == uid && it.role.canRegisterTime } == true &&
+        accountFor(context)?.let { it.id == uid && it.role.canRegisterTime } == true &&
         timer.project(context,widgetId) == projectId && timer.isDetail(context,widgetId) &&
-        timer.isTaskPicker(context,widgetId) && timer.canPickTask(context,widgetId)
+        pickerId != null && timer.pickerId(context, widgetId) == pickerId && timer.canPickTask(context, widgetId)
 
     override fun onCreate() = Unit
     override fun onDataSetChanged() {
         tasks = emptyList()
-        val account = widgetAccount(context) ?: return
+        val account = accountFor(context) ?: return
         val project = projectId ?: return
         if (account.id != uid || !allowed()) return
         try {
             val loaded = runBlocking(Dispatchers.IO) {
-                DeepSourceRepository(DeepSourceDatabase.forAccount(context,account.id),account)
-                    .getTasks(project).map { it.id to it.name }
+                tasksFor(account, project).map { it.id to it.name }
             }
             if (allowed()) tasks = loaded
         } catch (error: Exception) {

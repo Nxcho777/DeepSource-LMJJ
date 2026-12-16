@@ -40,7 +40,13 @@ class AndroidTimeEntryNotifier(
         }
     }
 
-    override fun notifySaved(entry: TimeEntry, projectName: String): Boolean {
+    override fun notifySaved(entry: TimeEntry, projectName: String): Boolean =
+        notifyEntry(entry, "Horas registradas correctamente", notificationContent(entry.durationMinutes, projectName))
+
+    internal fun notifyQueued(entry: TimeEntry, projectName: String): Boolean =
+        notifyEntry(entry, "Horas pendientes de sincronización", entrySummary(entry.durationMinutes, projectName))
+
+    private fun notifyEntry(entry: TimeEntry, title: String, content: String): Boolean {
         if ((ownerId != null && ownerId != entry.userId) || !permissionStore.notificationsEnabled() || !canPost(appContext)) return false
 
         // No destination extra: a cold launch starts at Login, and a warm launch keeps its task.
@@ -54,10 +60,11 @@ class AndroidTimeEntryNotifier(
         )
         val notification = NotificationCompat.Builder(appContext, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_time)
-            .setContentTitle("Horas registradas correctamente")
-            .setContentText(notificationContent(entry.durationMinutes, projectName))
+            .setContentTitle(title)
+            .setContentText(content)
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
@@ -93,4 +100,7 @@ class AndroidTimeEntryNotifier(
 }
 
 fun notificationContent(durationMinutes: Int, projectName: String): String =
-    "Se registraron ${if (durationMinutes < 60) "$durationMinutes min" else durationMinutes.toTimeLabel()} en $projectName"
+    "Se registraron ${entrySummary(durationMinutes, projectName)}"
+
+private fun entrySummary(durationMinutes: Int, projectName: String): String =
+    "${if (durationMinutes < 60) "$durationMinutes min" else durationMinutes.toTimeLabel()} en $projectName"
