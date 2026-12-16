@@ -103,12 +103,14 @@ class ProjectCrudTest {
 
     @Test
     void rejectsNoncanonicalMembershipIdentityWithoutChangingProjectScope() throws Exception {
-        when(identity.verify("alternate-identity")).thenReturn(new Actor("member/", Role.COLLABORATOR));
+        var uid = "membership-member";
+        when(identity.verify("member")).thenReturn(new Actor(uid, Role.COLLABORATOR));
+        when(identity.verify("alternate-identity")).thenReturn(new Actor(uid + "/", Role.COLLABORATOR));
         var id = "membership-scope";
         var project = PATH + "/" + id;
         asAdmin(post(PATH).contentType(MediaType.APPLICATION_JSON).content(DATA.replace("ev4-test", id)))
                 .andExpect(status().isCreated());
-        asAdmin(put(project + "/assignments/member").contentType(MediaType.APPLICATION_JSON)
+        asAdmin(put(project + "/assignments/" + uid).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"assigned\":true}")).andExpect(status().isNoContent());
         as("member", get(project)).andExpect(status().isOk());
         as("alternate-identity", get(project)).andExpect(status().isNotFound());

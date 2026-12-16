@@ -32,7 +32,7 @@ class AccountController {
     @GetMapping("/api/v1/accounts/me")
     Profile me() {
         var actor = Actor.current();
-        var ref = store.profiles().document(actor.uid());
+        var ref = store.profile(actor.uid());
         return store.transaction(tx -> {
             var saved = tx.get(ref).get();
             var name = saved.exists() ? saved.getString("name") : actor.name();
@@ -53,7 +53,7 @@ class AccountController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid profile name");
         }
         var profile = new Profile(actor.uid(), name, actor.email(), actor.role());
-        BusinessStore.await(store.profiles().document(actor.uid()).set(data(profile)));
+        BusinessStore.await(store.profile(actor.uid()).set(data(profile)));
         return profile;
     }
 

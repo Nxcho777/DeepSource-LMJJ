@@ -64,6 +64,21 @@ public final class BusinessStore {
     public DocumentReference project(String id) { return projects().document(resourceId(id)); }
     public DocumentReference task(String id) { return tasks().document(resourceId(id)); }
 
+    public DocumentReference profile(String uid) {
+        var collection = profiles();
+        DocumentReference ref;
+        try {
+            ref = collection.document(uid);
+        } catch (IllegalArgumentException invalid) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid uid");
+        }
+        // The SDK can normalize separators, but a profile must match the UID exactly.
+        if (!ref.getPath().equals(collection.getPath() + "/" + uid)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid uid");
+        }
+        return ref;
+    }
+
     public DocumentReference membership(String projectId, String uid) {
         return memberships().document(resourceId(projectId) + ":" + uid);
     }
@@ -84,8 +99,11 @@ public final class BusinessStore {
     }
 
     public DocumentSnapshot readProject(Transaction tx, Actor actor, String id) throws Exception {
-        if (!actor.admin() && !tx.get(membership(id, actor.uid())).get().exists()) throw missing();
-        var row = tx.get(project(id)).get();
+        var ref = project(id);
+        if (!actor.admin() && (actor.uid().contains("/") || !tx.get(membership(id, actor.uid())).get().exists())) {
+            throw missing();
+        }
+        var row = tx.get(ref).get();
         if (!row.exists()) throw missing();
         return row;
     }
