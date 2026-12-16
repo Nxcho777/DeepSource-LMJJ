@@ -1,5 +1,7 @@
 # Operación y release de DeepSource
 
+[**Descargar la APK firmada de DeepSource 1.3.0**](https://github.com/Nxcho777/DeepSource-LMJJ/releases/download/v1.3.0/DeepSource.apk) · [SHA256SUMS.txt](https://github.com/Nxcho777/DeepSource-LMJJ/releases/download/v1.3.0/SHA256SUMS.txt) · [Publicación v1.3.0](https://github.com/Nxcho777/DeepSource-LMJJ/releases/tag/v1.3.0)
+
 La [guía de Cloud Run](docs/CLOUD_RUN.md) describe el alojamiento principal, la publicación de destinos firmados y el diagnóstico del 401. Esta guía cubre la firma de la APK, su aceptación y la operación de Cloudflare como respaldo.
 
 ## Requisitos
@@ -104,25 +106,23 @@ Configura `ANDROID_HOME` y usa el JKS original, su alias y el APK anterior firma
 
 El script ejecuta `lintVitalRelease` y genera `build/release/DeepSource.apk` y `build/release/SHA256SUMS.txt`. `apksigner` comprueba la firma v2 y la coincidencia del certificado con la versión anterior. Para una APK exclusiva de Cloudflare, omite los dos argumentos de alojamiento. El JKS, los ADC, la clave privada de destinos y las contraseñas se custodian fuera del proyecto y de los artefactos. Para una prueba autorizada de Crashlytics, el script admite `-EnableCrashlyticsCollection`. La recopilación queda desactivada por defecto. [Verificación con apksigner](https://developer.android.com/tools/apksigner)
 
-### Verificación de la APK local
+### Verificación de la APK publicada
 
-La APK definitiva de DeepSource 1.3.0 se compiló desde `33a5b6d` en `eft` con `Build-Release.ps1` y JDK 17 en Windows. Pasaron `:app:lintVitalRelease` y `:app:assembleRelease`. Se verificó la copia `build/release/DeepSource.apk` con `aapt`, `apksigner` de Android Build-Tools 36.0.0 y `Get-FileHash`. [APK local](build/release/DeepSource.apk) · [Checksum](build/release/SHA256SUMS.txt)
+La APK definitiva se compiló desde `33a5b6d` en `eft` con `Build-Release.ps1` y JDK 17 en Windows. Pasaron `:app:lintVitalRelease` y `:app:assembleRelease`. Se verificó la copia de compilación con `aapt`, `apksigner` de Android Build-Tools 36.0.0 y `Get-FileHash`. GitHub publicó la APK y su checksum bajo el tag `v1.3.0`, que apunta a `b414f16`, un commit posterior de documentación. [Archivos publicados](https://github.com/Nxcho777/DeepSource-LMJJ/releases/tag/v1.3.0) · [Comparación de commits](https://github.com/Nxcho777/DeepSource-LMJJ/compare/33a5b6d...v1.3.0)
 
 | Comprobación | Resultado observado |
 | --- | --- |
 | Identidad del paquete | `cl.duoc.deepsource`, versión `1.3.0`, `versionCode 4`, API mínima 24 y objetivo 35 |
 | Firma Android | APK Signature Scheme v2, un firmante, certificado «DeepSource EV4» |
 | SHA-256 del certificado | `81792993ad70746f95f607705c2111462fadb49986e45089828da8422e958c65`. Coincide con el certificado original de las APK archivadas. |
-| SHA-256 del archivo | `ffbc2dc36b2512608bf566fbf1a85214fa95309c9c49379315c8d7c010cfb32a`. Coincide con `build/release/SHA256SUMS.txt` y con la salida de Gradle. |
+| SHA-256 de la APK | `ffbc2dc36b2512608bf566fbf1a85214fa95309c9c49379315c8d7c010cfb32a`. Coincide con la copia de compilación, el checksum y el digest del archivo adjunto en GitHub. |
 
-Antes de compilar se respaldaron la APK 1.3.0 anterior y su checksum. Se verificó en el respaldo el SHA-256 `07488a8d5bc3ee3269a162564333007687d215cc90b3e3464a704b584895a940`. [Respaldo local](build/release/archive/1.3.0-pre-33a5b6d-20261215-230125/)
+La actualización mediante `adb install -r` pasó en un teléfono con Android 15 (API 35). Se conservaron la fecha de instalación original y la sesión. El SHA-256 de la APK instalada coincide con el publicado. La evidencia local se conserva en `build/release/verification-33a5b6d-20261215-230125/`, en `device.json` y `app-smoke.json`. La copia de respaldo previa y su checksum se custodian en `build/release/archive/`. [Lecturas autenticadas y revisiones de Cloud Run](docs/PROJECT_CONTEXT.md#producción-y-distribución)
 
-La actualización mediante `adb install -r` pasó en un teléfono con Android 15 (API 35). Se conservaron la fecha de instalación original y la sesión, y el SHA-256 en el teléfono coincide con el artefacto de entrega. Con la APK nueva, Projects respondió HTTP 200 para la cuenta, el catálogo y el historial, y Tasks para el catálogo y las tareas del proyecto. Los destinos HTTPS y la clave pública incluidos en la APK corresponden a la autorización vigente de Remote Config, plantilla 34. [Evidencia local de instalación](build/release/verification-33a5b6d-20261215-230125/device.json) · [Lecturas autenticadas](build/release/verification-33a5b6d-20261215-230125/app-smoke.json) · [Revisiones activas](docs/PROJECT_CONTEXT.md#producción-y-distribución)
-
-Comprueba el checksum, los metadatos y la firma de la copia que vas a instalar. Coloca `SHA256SUMS.txt` junto a la APK y ajusta la ruta y la versión de Build-Tools a tu instalación.
+Descarga `DeepSource.apk` y `SHA256SUMS.txt` de la publicación en el mismo directorio. Ejecuta la comprobación desde allí y ajusta la versión de Build-Tools a tu instalación.
 
 ```powershell
-$apk = 'build/release/DeepSource.apk'
+$apk = './DeepSource.apk'
 $buildTools = Join-Path $env:ANDROID_HOME 'build-tools/36.0.0'
 $checksumFile = Join-Path (Split-Path -Parent $apk) 'SHA256SUMS.txt'
 $checksum = (Get-Content -LiteralPath $checksumFile -Raw).Trim().Split(' ', 2)[0]
@@ -147,8 +147,7 @@ Para restringir Android key, abre **Google Cloud Console → APIs y servicios �
 
 ## Distribución y comprobación
 
-- En Android 7.0 o posterior, abre la APK verificada con el instalador de Android y permite la instalación desde esa fuente si el sistema lo solicita. Por USB, con la depuración habilitada y el dispositivo autorizado, ejecuta `adb devices` y `adb install -r build/release/DeepSource.apk`. Para una actualización, instala sobre la versión existente con el mismo paquete y certificado. Abre la app, comprueba la versión 1.3.0 y verifica que se conservan la sesión y los datos locales. [Verificación de la APK](#verificación-de-la-apk-local) · [Reglas de actualización de Android](https://developer.android.com/google/play/app-updates)
+- En Android 7.0 o posterior, abre la APK verificada con el instalador de Android y permite la instalación desde esa fuente si el sistema lo solicita. Por USB, con la depuración habilitada y el dispositivo autorizado, ejecuta `adb devices` y `adb install -r ./DeepSource.apk` desde el directorio de descarga. Para una actualización, instala sobre la versión existente con el mismo paquete y certificado. Abre la app, comprueba la versión 1.3.0 y verifica que se conservan la sesión y los datos locales. [Verificación de la APK](#verificación-de-la-apk-publicada) · [Reglas de actualización de Android](https://developer.android.com/google/play/app-updates)
 - Usa un dispositivo físico con una red independiente. Comprueba la conexión a Projects y Tasks con la autorización de 365 días, compatible con la APK actualizada. Desde **Perfil → Administrar usuarios**, comprueba roles y asignaciones con cuentas autorizadas y confirma que los otros roles carecen de acceso administrativo. Verifica altas, cambios y bajas, archivo, historial y sincronización al recuperar red. Comprueba la navegación, el teclado, los diálogos, las etiquetas y el widget en tamaños compactos y amplios con fuente normal y ampliada. [Estado de producción y validación](docs/PROJECT_CONTEXT.md#producción-y-distribución)
-- En **Firebase Console → App Distribution**, selecciona la app Android, sube `DeepSource.apk` y agrega las notas de la versión. Distribuye únicamente cuando el grupo y la invitación estén autorizados. Comprueba la instalación en un teléfono físico desde otra red. [Distribución desde Firebase Console](https://firebase.google.com/docs/app-distribution/android/distribute-console)
-- En GitHub, prepara las notas con los cambios y requisitos de actualización. El tag local `v1.2.0` apunta a la base anterior a Cloud Run. Una futura publicación de la APK requiere a la vez autorizar el tag correspondiente al árbol validado y adjuntar `DeepSource.apk` y `SHA256SUMS.txt` como artefactos de release, fuera del commit. [GitHub Releases](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository)
+- Si se autoriza una distribución adicional a un grupo de pruebas, usa **Firebase Console → App Distribution** para subir `DeepSource.apk` con las notas de la versión e invitar al grupo autorizado. Comprueba la instalación en un teléfono físico desde otra red. [Distribución desde Firebase Console](https://firebase.google.com/docs/app-distribution/android/distribute-console)
 - En el teléfono, verifica el registro con un buzón autorizado y abre los enlaces reales de verificación y recuperación. Para FCM, concede el permiso de notificaciones, activa la preferencia en Perfil y comprueba una asignación de Projects y un cambio de catálogo de Tasks. Repite con Cloudflare y `-EnableFcm` cuando se valide el respaldo. Comprueba también la recepción de un par firmado renovado y la conservación del trabajo offline. Una prueba de recopilación de Crashlytics usa un build de diagnóstico autorizado por separado. [Pruebas Firebase](docs/firebase-produccion.md)

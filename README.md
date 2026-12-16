@@ -1,11 +1,16 @@
 # DeepSource
 
+[**Descargar DeepSource 1.3.0 para Android (.apk firmada)**](https://github.com/Nxcho777/DeepSource-LMJJ/releases/download/v1.3.0/DeepSource.apk)
+
 DeepSource organiza proyectos y tareas y registra horas mediante la aplicación Android o su widget. La app usa Kotlin, Jetpack Compose y Room. Dos servicios Spring Boot aplican las reglas del catálogo, el historial y el avance sobre Cloud Firestore. Firebase Authentication gestiona la identidad y Spring Security controla las operaciones del API.
 
-La versión **1.3.0** usa el paquete `cl.duoc.deepsource`, `versionCode 4` y admite Android 7.0 (API 24) o posterior. El árbol validado de la rama `eft` corresponde al commit `33a5b6d`. [Configuración de Android](app/build.gradle.kts) · [Instalar y verificar la APK firmada](RELEASE.md#distribución-y-comprobación)
+La APK publicada admite Android 7.0 (API 24) o posterior. Usa el paquete `cl.duoc.deepsource` y `versionCode 4`. [Publicación v1.3.0](https://github.com/Nxcho777/DeepSource-LMJJ/releases/tag/v1.3.0) · [Instalación](RELEASE.md#distribución-y-comprobación) · [Verificación de firma y SHA-256](RELEASE.md#verificación-de-la-apk-publicada)
+
+**Integrantes del EFT DSY1105:** José Dolorier, Jonathan Illanes, Matías Rojas y Lucas Saá. [Evidencia de colaboración](#colaboración)
 
 ## Funcionalidades e interfaz
 
+- **Cuenta y administración.** Registro, verificación de correo, inicio de sesión, recuperación de contraseña y edición de perfil. El directorio para administradores permite gestionar roles y asignaciones.
 - **Proyectos y tareas.** El catálogo separa activos, completados y archivados. El detalle ofrece pestañas horizontales de Historial, Participantes, Detalles y Tareas. Las acciones disponibles dependen del rol y la asignación. Al crear un proyecto se pueden definir tareas iniciales o conservar «Trabajo general».
 - **Registro de horas.** La app y el widget con cronómetro comparten la sesión y la cola de sincronización. Al aceptar el comprobante en la app, se vuelve a Proyectos con el filtro Activos. El calendario incorpora feriados de Chile. Las notificaciones nativas incluyen avisos de cambios mediante FCM cuando está habilitado.
 - **Interfaz adaptable.** La navegación respeta los márgenes del sistema. Los formularios y diálogos se adaptan al teclado y al espacio disponible, con desplazamiento para el contenido y acciones que pueden ocupar varias líneas. Crear y Guardar usan turquesa sólido, Editar y Eliminar conservan acciones diferenciadas dentro de las tarjetas y la confirmación destructiva usa rojo sólido. Los diálogos conservan el desenfoque híbrido y el oscurecimiento del fondo.
@@ -59,6 +64,10 @@ Los endpoints REST requieren el ID token de Firebase en `Authorization: Bearer �
 - El historial de otros participantes y sus nombres se mantienen en memoria durante la sesión autorizada. Las horas preexistentes quedan como `LOCAL_ONLY`. Los datos históricos requieren asociación explícita de propietario antes de cualquier importación.
 - `firestore.rules` deniega acceso directo al negocio y `firestore.indexes.json` define la consulta de historial por UID y fecha. Aplica ambos archivos al aprovisionar un proyecto real. Los SDK de servidor usan IAM, con identidades separadas y permisos de datos mínimos. `tasks` necesita lectura de usuarios de Firebase Auth y lectura, creación y actualización de documentos. `projects` requiere además actualizar roles de Auth y eliminar documentos de asignación. Firestore IAM se aplica al ámbito del recurso y la autorización por proyecto se aplica en los servicios.
 
+### Endpoints propios
+
+En desarrollo, Projects escucha en `http://127.0.0.1:8081` y Tasks en `http://127.0.0.1:8082`. Tasks atiende las rutas de la fila Tareas y Projects atiende las demás. La APK firmada obtiene los orígenes HTTPS autorizados para cada servicio mediante Firebase Remote Config. [Código Android](app/src/main/) · [Projects](backend/projects/) · [Tasks](backend/tasks/) · [Destinos firmados](docs/CLOUD_RUN.md#destinos-firmados-y-respaldo)
+
 | Operación | Método y ruta |
 |---|---|
 | Identidad y perfil | `GET /api/v1/accounts/me` y `PUT /api/v1/accounts/me/profile` con `{"name":"Nombre"}` |
@@ -70,13 +79,14 @@ Los endpoints REST requieren el ID token de Firebase en `Authorization: Bearer �
 | Alta con tareas iniciales | `POST /api/v1/projects/with-initial-tasks` crea el proyecto y sus tareas en una transacción e identifica reintentos |
 | Tareas | `GET /api/v1/tasks`, `GET` y `POST /api/v1/projects/{id}/tasks`, `GET`, `PUT` y `DELETE /api/v1/projects/{id}/tasks/{taskId}` |
 | Instalación de notificaciones | `PUT /api/v1/accounts/me/push-installation` y `POST /api/v1/accounts/me/push-installation/remove` vinculan o retiran la instalación de la cuenta autenticada |
-| Feriados de Chile | Retrofit consulta `GET https://nagerholidays.com/api/v4/Holidays/CL/{year}`. El calendario sigue disponible si la consulta falla. |
 
 Los roles de API son `ADMIN`, `PROJECT_MANAGER`, `COLLABORATOR` y `SUPERVISOR`. El registro comienza como colaborador sin proyectos asignados. El primer administrador de un entorno real se aprovisiona desde un entorno de confianza con Firebase Admin SDK y ADC. Para pruebas aisladas, el script de integración genera las cuentas necesarias en Auth Emulator.
 
 En Android, `ADMIN` accede a **Perfil → Administrar usuarios**. El directorio permite buscar por nombre, correo o UID. Cada cambio de rol, asignación o baja de asignación requiere confirmación. El servidor valida el rol vigente para cada llamada y bloquea la modificación del rol propio.
 
-En `fff5249`, ambos servicios separan las cuotas por dirección de transporte y por UID, limitan los registros de rechazos tempranos y validan las cabeceras de autorización y el tamaño declarado antes de consultar Firebase. Los fallos transitorios reconocidos de Firebase Auth devuelven `503`. Se conservan el `401` para identidad inválida, el `403` para denegaciones y el `429` con `Retry-After` para cuotas. Projects lee los perfiles del historial por lotes dentro de la misma transacción, con los filtros de acceso vigentes. [Controles detallados](docs/seguridad.md#endurecimiento-del-backend)
+### API externa
+
+Retrofit consulta los feriados de Chile en Nager.Date mediante `GET https://nagerholidays.com/api/v4/Holidays/CL/{year}`. El calendario sigue disponible si la consulta falla. [Cliente HTTP Android](app/src/main/java/cl/duoc/deepsource/data/remote/CatalogApi.kt)
 
 ## Pruebas
 
@@ -114,19 +124,16 @@ Las cuentas temporales sirven exclusivamente para Firebase Emulator Suite. Antes
 
 El workflow **Auditoría de seguridad** se activa en push a `eft` y en PR dirigidas a esa rama. Declara también ejecución manual, disponible cuando el workflow existe en la rama predeterminada. Usa Ubuntu 24.04, un límite de 20 minutos y permiso `contents: read`. Gitleaks revisa el historial alcanzable y los archivos del checkout con redacción completa. El pipeline genera inventarios de las dependencias resueltas de Android, Projects y Tasks para contrastarlas con OSV. Ejecuta las pruebas JVM y comprueba sus informes JUnit, prueba la persistencia HTTP tras reiniciar los servicios con Firebase Emulator Suite y valida los manifiestos y Remote Config simulado. La firma y la distribución tienen su propio procedimiento. [Workflow](.github/workflows/security.yml) · [Resultados de validación](docs/PROJECT_CONTEXT.md#estado-de-validación)
 
-La auditoría de `33a5b6d` aprobó 78 pruebas JVM de Android, 14 de Projects y 6 de Tasks, además de Gitleaks, OSV, persistencia tras reinicio, manifiestos y Remote Config simulado. [Ejecución completa](https://github.com/Nxcho777/DeepSource-LMJJ/actions/runs/49694442786)
-
 ## Controles de producción
 
-Projects y Tasks sirven el 100 % del tráfico en las revisiones `deepsource-projects-git-33a5b6d` y `deepsource-tasks-git-33a5b6d`, en Cloud Run Santiago. Auth, Firestore, FCM y Remote Config pertenecen al proyecto Firebase Spark `deepsource-eft`. El despliegue conservó las URL, las identidades de ejecución, App Check en observación y la autorización HTTPS firmada de la plantilla 34. Cloudflare permanece como respaldo. [Resultados y revisiones de reversión](docs/PROJECT_CONTEXT.md#producción-y-distribución) · [Cloud Run](docs/CLOUD_RUN.md) · [Configuración de Firebase](docs/firebase-produccion.md) · [Respaldo](RELEASE.md#arranque-operación-y-detención)
+Projects y Tasks se desplegaron en Cloud Run Santiago. Auth, Firestore, FCM y Remote Config pertenecen al proyecto Firebase Spark `deepsource-eft`. Cloudflare permanece como respaldo. [Revisiones y verificación del despliegue](docs/PROJECT_CONTEXT.md#producción-y-distribución) · [Cloud Run](docs/CLOUD_RUN.md) · [Configuración de Firebase](docs/firebase-produccion.md)
 
 ## Firma y release
 
-La APK firmada de `33a5b6d` está en `build/release/DeepSource.apk`. Su SHA-256 es `ffbc2dc36b2512608bf566fbf1a85214fa95309c9c49379315c8d7c010cfb32a`. Pasaron `lintVitalRelease` y `assembleRelease`. La actualización mantuvo el certificado original y la sesión del teléfono, con lecturas HTTP 200 de Projects y Tasks. [APK local](build/release/DeepSource.apk) · [Firma e instalación](RELEASE.md#verificación-de-la-apk-local)
-
-El [release anterior](https://github.com/Nxcho777/DeepSource-LMJJ/releases/tag/v1.0-ev4) conserva su APK firmado y sus instrucciones de ejecución.
+La APK se compiló desde `33a5b6d`. El tag `v1.3.0` apunta a `b414f16`, que solo cambia documentación. El JKS original está bajo custodia privada, fuera del repositorio y de los artefactos públicos. El operador autorizado indica su ruta mediante `-Keystore` durante la firma. [Checksum publicado](https://github.com/Nxcho777/DeepSource-LMJJ/releases/download/v1.3.0/SHA256SUMS.txt) · [Procedimiento de firma](RELEASE.md#firma-y-artefactos)
 
 ## Colaboración
 
-- José Dolorier, Jonathan Illanes, Matías Rojas y Lucas Saá.
-- [Repositorio GitHub](https://github.com/Nxcho777/DeepSource-LMJJ) y [tablero Trello](https://trello.com/b/Et6gt57B/deepsourceapp).
+La planificación del equipo está en Trello. El historial de la entrega incluye, entre otros, los cambios de José Dolorier en el widget (`4ee8c3f`) y de Lucas Saá en perfiles y asignaciones (`33a5b6d`). En una copia local, `git shortlog -sn v1.3.0` muestra los commits por identidad de autor. [Historial de v1.3.0](https://github.com/Nxcho777/DeepSource-LMJJ/commits/v1.3.0/) · [Tablero Trello](https://trello.com/b/Et6gt57B/deepsourceapp)
+
+Para el cierre documental del EFT, queda completar la atribución de aportes por integrante y confirmar con el docente el canal para acreditar la ubicación privada del JKS, la conformidad del equipo de cuatro y la exclusividad del tema. Queda por confirmar la entrega grupal y los formularios individuales en AVA. [Matriz EFT](docs/CLOUD_RUN_AUDIT.md#cumplimiento-del-eft-dsy1105)
