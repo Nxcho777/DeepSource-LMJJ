@@ -90,11 +90,17 @@ class DeepSourceRepository(
         check(dao.renameUser(userId, cleanName) == 1) { "No se encontró el usuario." }
     }
 
-    suspend fun addTimeEntry(projectId: String, userId: String, durationMinutes: Int, date: String, note: String, taskId: String? = null): TimeEntry {
+    suspend fun addTimeEntry(
+        projectId: String,
+        userId: String,
+        durationMinutes: Int,
+        date: String,
+        note: String,
+        taskId: String? = null,
+        entryId: String? = null
+    ): TimeEntry {
         if (account != null) {
             check(account.id == userId && account.role.canRegisterTime) { "No tienes permiso para registrar estas horas." }
-            val day = java.time.LocalDate.parse(date)
-            require(RegistrationDates(registrationClock).allows(day)) { "Fecha de registro fuera del período permitido." }
             require(taskId != null) { "Selecciona una tarea disponible." }
         }
         require(durationMinutes > 0) { "La duración debe ser mayor que cero." }
@@ -103,8 +109,20 @@ class DeepSourceRepository(
         require(date.isNotBlank()) { "La fecha es obligatoria." }
         seedIfNeeded()
         return database.withTransaction {
+            if (entryId != null) {
+                val existing = dao.findTimeEntry(entryId, userId)
+                if (existing != null) {
+                    check(existing.projectId == projectId && existing.taskId == taskId &&
+                        existing.durationMinutes == durationMinutes && existing.date == date && existing.note == note) {
+                        "El identificador del registro ya corresponde a otras horas."
+                    }
+                    return@withTransaction existing.toDomain()
+                }
+            }
             val project = requireNotNull(dao.getProject(projectId)) { "Proyecto no encontrado." }
             if (account != null) {
+                val day = java.time.LocalDate.parse(date)
+                require(RegistrationDates(registrationClock).allows(day)) { "Fecha de registro fuera del período permitido." }
                 require(!project.archived && !project.isCompleted) { "El proyecto ya no está disponible." }
                 require(dao.getTask(checkNotNull(taskId))?.archived == false) { "La tarea ya no está disponible." }
             }
@@ -112,7 +130,7 @@ class DeepSourceRepository(
             require(project.registeredMinutes <= Int.MAX_VALUE - durationMinutes) { "El total de minutos excede el límite." }
             val selectedTask = taskId?.let { requireNotNull(dao.getTask(it)) { "Tarea no encontrada." } }
             require(selectedTask == null || selectedTask.projectId == projectId) { "La tarea no pertenece al proyecto." }
-            val entry = TimeEntry(UUID.randomUUID().toString(), projectId, userId, durationMinutes, date, note, selectedTask?.id,
+            val entry = TimeEntry(entryId ?: UUID.randomUUID().toString(), projectId, userId, durationMinutes, date, note, selectedTask?.id,
                 if (account == null) SyncState.LOCAL_ONLY else SyncState.PENDING)
             dao.insertTimeEntry(entry.toEntity())
             check(dao.addMinutes(projectId, durationMinutes) == 1) { "No se pudieron actualizar los minutos del proyecto." }

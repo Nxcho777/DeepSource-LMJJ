@@ -145,6 +145,21 @@ Si ya tienes un `PSCredential` guardado con `Export-Clixml` para el mismo usuari
 
 Para restringir Android key, abre **Google Cloud Console → APIs y servicios → Credenciales**. En **Restricciones de aplicación → Aplicaciones Android**, registra el paquete `cl.duoc.deepsource` junto a la huella SHA-1 del certificado que devuelve `apksigner verify --print-certs DeepSource.apk`. Conserva la lista de servicios Firebase requeridos por el cliente. El build debug normal usa Emulator Suite y su clave local. Antes de guardar una restricción Android, confirma en un teléfono la verificación de correo y recuperación de contraseña, incluidos los enlaces abiertos en el navegador. Firebase Auth elige la clave de esos enlaces. Si el flujo web usa la misma clave, comprueba la separación de claves antes de aplicar la restricción. [Restricciones Android](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys) · [Claves de los enlaces de correo](https://firebase.google.com/docs/auth/custom-email-handler/)
 
+### Verificación de DeepSource 1.4.0
+
+La actualización incorpora el nuevo widget adaptable, selector de tareas y recuperación segura del cronómetro. Conserva el paquete y el certificado de firma originales, sin cambios en los servicios de producción.
+
+| Comprobación | Resultado observado |
+| --- | --- |
+| Versión | 1.4.0 |
+| VersionCode | 5 |
+| Compatibilidad | API mínima 24 y objetivo 35 |
+| Compilación Release | Aprobada |
+| Certificado original | Verificado |
+| SHA-256 del APK | `b7f9522371ea8a869cb9991f9a16a5ee038a60519a9986531030773cfd3bc6df` |
+| Actualización en Samsung Galaxy A14 5G | Aprobada mediante adb install -r |
+| SHA-256 del APK instalado | Coincide con la compilación firmada |
+
 ## Distribución y comprobación
 
 - En Android 7.0 o posterior, abre la APK verificada con el instalador de Android y permite la instalación desde esa fuente si el sistema lo solicita. Por USB, con la depuración habilitada y el dispositivo autorizado, ejecuta `adb devices` y `adb install -r ./DeepSource.apk` desde el directorio de descarga. Para una actualización, instala sobre la versión existente con el mismo paquete y certificado. Abre la app, comprueba la versión 1.3.0 y verifica que se conservan la sesión y los datos locales. [Verificación de la APK](#verificación-de-la-apk-publicada) · [Reglas de actualización de Android](https://developer.android.com/google/play/app-updates)

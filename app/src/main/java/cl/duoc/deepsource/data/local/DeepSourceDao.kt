@@ -38,6 +38,9 @@ interface DeepSourceDao {
     @Query("UPDATE projects SET accessible = 1 WHERE id IN (:ids)")
     suspend fun revealProjects(ids: List<String>)
 
+    @Query("SELECT * FROM time_entries WHERE id = :id AND userId = :uid")
+    suspend fun findTimeEntry(id: String, uid: String): TimeEntryEntity?
+
     @Query("SELECT * FROM time_entries WHERE userId = :uid AND syncState = 'PENDING' ORDER BY date, id")
     suspend fun pendingEntries(uid: String): List<TimeEntryEntity>
 

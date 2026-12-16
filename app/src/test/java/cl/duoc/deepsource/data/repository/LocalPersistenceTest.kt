@@ -301,7 +301,7 @@ class LocalPersistenceTest {
         assertEquals("paused", timer.status(context, instance))
         assertEquals("task-a", timer.taskId(context, instance))
         assertTrue(timer.elapsed(context, instance) >= 65_000L)
-        timer.finish(context, instance)
+        timer.finish(context, instance, "2026-12-11")
         assertEquals("saving", timer.status(context, instance))
         timer.restore(context, instance)
         timer.clear(context, instance)

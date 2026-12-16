@@ -10,6 +10,13 @@ Los cambios se contrastan con [OWASP MASVS](https://mas.owasp.org/MASVS/) y [OWA
 | ASVS API, monitoreo y errores | Cuotas por dirección de transporte y lectura/escritura por UID, respuesta 429 con `Retry-After`, auditoría de mutaciones, rechazos y resultados de App Check. Se registra la ruta parametrizada y los identificadores validados. Se omiten tokens, credenciales, consultas, cuerpos y nombres de usuarios. |
 | ASVS almacenamiento y privacidad | Firestore deniega el acceso directo. El backend deja de enviar avisos a los vínculos que llevan 30 días sin renovarse. Los documentos vencidos se conservan hasta su revocación, reemplazo o una limpieza administrativa. El mensaje FCM contiene solo el tipo de aviso y la vinculación opaca. |
 
+## Integridad del registro desde el widget
+
+El temporizador y sus borradores se mantienen separados por UID. Las acciones del selector comprueban la cuenta y el estado vigente, descartando respuestas obsoletas.
+
+La recuperación de guardados utiliza un UUID estable y las comprobaciones idempotentes de Room y del servidor para evitar incrementos duplicados. Los registros rechazados o inciertos conservan el borrador para revisión, sin emitir una confirmación de horas registradas.
+
+Los guardados heredados sin UUID permiten revisar el historial y descartar explícitamente el borrador.
 ## Endurecimiento del backend
 
 - **S01.** El filtro rechaza cabeceras Authorization duplicadas o incompletas y tamaños declarados superiores a 4 MiB antes de consultar Firebase. El formato compacto se comprueba antes de invocar Firebase Admin SDK. El tope declarado deja margen para el JSON UTF-8 de hasta 100 tareas iniciales con los límites vigentes. El cuerpo sin longitud declarada sigue sujeto al lector y a los límites de plataforma. El agotamiento por dirección sale sin log de aplicación. Los 429 de UID y los rechazos tempranos registran solo estado, hasta 12 veces por estado y minuto por proceso. Las mutaciones que llegan a la aplicación conservan la auditoría. Cloud Run puede registrar y contabilizar las solicitudes aunque el filtro las rechace.

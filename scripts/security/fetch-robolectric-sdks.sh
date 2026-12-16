@@ -10,14 +10,25 @@ trap 'if [[ -n "$partial" ]]; then rm -f -- "$partial"; fi' EXIT
 fetch_sdk() {
     local version="$1" expected="$2" jar origin url status actual
     jar="android-all-instrumented-$version.jar"
+    if [[ -f "$sdk_dir/$jar" ]]; then
+        actual="$(sha512sum -- "$sdk_dir/$jar")"
+        actual="${actual%% *}"
+        if [[ "$actual" == "$expected" ]]; then
+            printf 'SDK existente: SHA-512 verificado para %s\n' "$jar"
+            return 0
+        fi
+        printf 'Error: SHA-512 incorrecto para SDK existente %s.\n' "$jar" >&2
+        return 1
+    fi
+
     partial="$(mktemp "$sdk_dir/.$jar.XXXXXX")"
 
-    for origin in https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2; do
+    for origin in https://maven-central.storage-download.googleapis.com/maven2 https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2; do
         url="$origin/org/robolectric/android-all-instrumented/$version/$jar"
         printf 'Descargando %s desde %s\n' "$jar" "$url"
         if curl --disable --fail --silent --show-error --location \
             --proto '=https' --proto-redir '=https' \
-            --connect-timeout 10 --max-time 60 --retry 2 --retry-max-time 75 \
+            --connect-timeout 10 --max-time 60 --retry 5 --retry-max-time 180 \
             --output "$partial" --write-out 'HTTP %{http_code}, %{size_download} bytes\n' "$url"; then
             actual="$(sha512sum -- "$partial")"
             actual="${actual%% *}"

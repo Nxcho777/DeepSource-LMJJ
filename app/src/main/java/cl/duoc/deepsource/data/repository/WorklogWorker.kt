@@ -6,6 +6,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.Operation
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
@@ -60,13 +61,13 @@ class WorklogWorker(context: Context, params: WorkerParameters) : CoroutineWorke
     companion object {
         private const val UID = "uid"
 
-        fun schedule(context: Context, uid: String) {
+        fun schedule(context: Context, uid: String): Operation {
             val request = OneTimeWorkRequestBuilder<WorklogWorker>()
                 .setInputData(workDataOf(UID to uid))
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
             val key = DeepSourceDatabase.accountDatabaseName(uid)
-            WorkManager.getInstance(context).enqueueUniqueWork("worklog-$key", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+            return WorkManager.getInstance(context).enqueueUniqueWork("worklog-$key", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
         }
     }
 }
