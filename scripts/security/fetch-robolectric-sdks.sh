@@ -23,7 +23,7 @@ fetch_sdk() {
 
     partial="$(mktemp "$sdk_dir/.$jar.XXXXXX")"
 
-    for origin in https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2; do
+    for origin in https://maven-central.storage-download.googleapis.com/maven2 https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2; do
         url="$origin/org/robolectric/android-all-instrumented/$version/$jar"
         printf 'Descargando %s desde %s\n' "$jar" "$url"
         if curl --disable --fail --silent --show-error --location \
