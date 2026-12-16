@@ -1,5 +1,21 @@
 package cl.duoc.deepsource.ui.screen
 
+import cl.duoc.deepsource.ui.component.ActionGlyph
+
+import cl.duoc.deepsource.ui.theme.DeepSourceTeal
+
+import cl.duoc.deepsource.ui.theme.DeepSourceBlueAccent08
+
+import androidx.compose.ui.text.rememberTextMeasurer
+
+import androidx.compose.ui.platform.LocalDensity
+
+import androidx.compose.material3.LocalTextStyle
+
+import androidx.compose.foundation.layout.BoxWithConstraints
+
+import androidx.compose.foundation.horizontalScroll
+
 import cl.duoc.deepsource.ui.theme.DeepSourceTransparent
 import cl.duoc.deepsource.ui.theme.DeepSourceWhite
 
@@ -8,7 +24,8 @@ import cl.duoc.deepsource.ui.theme.DeepSourceWhiteOverlay03
 import cl.duoc.deepsource.ui.theme.DeepSourceWhiteOverlay04
 import cl.duoc.deepsource.ui.theme.DeepSourceWhiteOverlay05
 import cl.duoc.deepsource.ui.theme.DeepSourceTealAccentOverlay02
-import cl.duoc.deepsource.ui.theme.DeepSourceTealAccentOverlay03
+import cl.duoc.deepsource.ui.theme.DeepSourceInk
+import cl.duoc.deepsource.ui.theme.DeepSourceTextMuted
 import cl.duoc.deepsource.ui.theme.DeepSourceWhiteOverlay09
 import cl.duoc.deepsource.ui.theme.DeepSourceTealAccentOverlay06
 import cl.duoc.deepsource.ui.theme.DeepSourceTealAccentOverlay07
@@ -44,7 +61,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.ui.draw.blur
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,11 +76,10 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -73,11 +88,20 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.runtime.MutableState
+import cl.duoc.deepsource.ui.component.DeepSourceAlertDialog
+import cl.duoc.deepsource.ui.component.BalancedActions
+import cl.duoc.deepsource.ui.component.ConfirmDeleteButton
+import cl.duoc.deepsource.ui.component.DialogActions
+import cl.duoc.deepsource.ui.component.DialogGlassOpacity
+import cl.duoc.deepsource.ui.component.DialogPrimaryButton
+import cl.duoc.deepsource.ui.component.DialogTextButton
+import cl.duoc.deepsource.ui.component.OutlineActionButton
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
+import cl.duoc.deepsource.ui.component.ResizingDialog
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyColumn
@@ -138,10 +162,15 @@ private val SubtleText = DeepSourceBlueAccent13
 private val GlassBorder = DeepSourceWhiteOverlay09
 
 @Composable
-fun ProjectsScreen(viewModel: WorkspaceViewModel, onRegisterTime: () -> Unit, onProfile: () -> Unit) {
+internal fun ProjectsScreen(
+    viewModel: WorkspaceViewModel,
+    onRegisterTime: () -> Unit,
+    onProfile: () -> Unit,
+    categoryState: MutableState<ProjectCategory> = rememberSaveable { mutableStateOf(ProjectCategory.ACTIVE) }
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var statusLegendExpanded by remember { mutableStateOf(false) }
-    var category by rememberSaveable { mutableStateOf(ProjectCategory.ACTIVE) }
+    var category by categoryState
     var createDialogOpen by remember { mutableStateOf(false) }
     var projectToFinish by remember { mutableStateOf<Project?>(null) }
     var projectDetailsId by remember { mutableStateOf<String?>(null) }
@@ -171,19 +200,17 @@ fun ProjectsScreen(viewModel: WorkspaceViewModel, onRegisterTime: () -> Unit, on
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier
-                .then(if (projectDetailsId != null) Modifier.blur(12.dp) else Modifier)
                 .align(Alignment.TopCenter)
                 .widthIn(max = 900.dp)
                 .fillMaxWidth()
-                .fillMaxHeight()
-                .statusBarsPadding(),
-            contentPadding = PaddingValues(bottom = 132.dp)
+                .fillMaxHeight(),
+            contentPadding = PaddingValues(bottom = 16.dp)
         ) {
             item { ProjectsHeader(onProfile = onProfile, userName = state.currentUser?.name) }
             item {
                 Column(
                     modifier = Modifier.padding(start = 16.dp, top = 20.dp, end = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -195,13 +222,15 @@ fun ProjectsScreen(viewModel: WorkspaceViewModel, onRegisterTime: () -> Unit, on
 
                         Box(
                             modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button) {
+                                    statusLegendExpanded = !statusLegendExpanded
+                                }
+                                .minimumInteractiveComponentSize()
                                 .size(34.dp)
                                 .clip(CircleShape)
                                 .background(DeepSourceTealAccentOverlay02)
-                                .border(1.dp, PrimaryTeal, CircleShape)
-                                .clickable {
-                                    statusLegendExpanded = !statusLegendExpanded
-                                },
+                                .border(1.dp, PrimaryTeal, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             InfoGlyph()
@@ -220,14 +249,26 @@ fun ProjectsScreen(viewModel: WorkspaceViewModel, onRegisterTime: () -> Unit, on
                         }
                     }
 
-                    ProjectFilters(category, groupedProjects, onSelect = { category = it },
-                        onCreate = if (isAdmin) ({
-                            viewModel.resetCreateProjectState()
-                            createDialogOpen = true
-                        }) else null)
+                    ProjectFilters(category, groupedProjects, onSelect = { category = it })
+                    BalancedActions {
+                        OutlineActionButton("Actualizar catálogo", onClick = viewModel::refreshCatalog, glyph = ActionGlyph.Refresh)
+                        if (isAdmin) {
+                            DialogPrimaryButton(
+                                text = "Crear proyecto",
+                                glyph = ActionGlyph.Add,
+                                onClick = {
+                                    viewModel.resetCreateProjectState()
+                                    createDialogOpen = true
+                                },
+                                modifier = Modifier.testTag("create-project"),
+                                shape = RoundedCornerShape(12.dp),
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
                 }
             }
-            item { Spacer(Modifier.height(16.dp)) }
+            item { Spacer(Modifier.height(8.dp)) }
             if (phase == CatalogPhase.EMPTY ||
                 phase == CatalogPhase.REFRESHING && visibleProjects.isEmpty() && state.catalogRequest.refreshesConfirmedResult) {
                 item {
@@ -240,7 +281,6 @@ fun ProjectsScreen(viewModel: WorkspaceViewModel, onRegisterTime: () -> Unit, on
                 }
             }
             item {
-                TextButton(onClick = viewModel::refreshCatalog) { Text("Actualizar catálogo", color = PrimaryTeal) }
                 CatalogFeedback(phase, state.catalogRequest, Modifier.padding(horizontal = 16.dp), error = state.error)
                 if (state.catalogRequest !is CatalogRequest.Failed) {
                     catalogError?.let { Text(it, color = DeepSourceRedAccent01, modifier = Modifier.padding(horizontal = 16.dp)) }
@@ -302,34 +342,34 @@ fun ProjectsScreen(viewModel: WorkspaceViewModel, onRegisterTime: () -> Unit, on
             } ?: run { projectDetailsId = null }
         }
         if (isAdmin) projectToDelete?.let { project ->
-            androidx.compose.material3.AlertDialog(
+            DeepSourceAlertDialog(
                 onDismissRequest = { projectToDelete = null },
                 title = { Text("Eliminar proyecto") },
                 text = { Text("¿Eliminar \"${project.name}\" del catálogo? Su historial de horas se conserva.") },
                 confirmButton = {
-                    TextButton(onClick = {
+                    ConfirmDeleteButton("Eliminar", onClick = {
                         projectToDelete = null
                         viewModel.deleteProject(project)
-                    }) { Text("Eliminar") }
+                    })
                 },
-                dismissButton = { TextButton(onClick = { projectToDelete = null }) { Text("Cancelar") } }
+                dismissButton = { DialogTextButton("Cancelar", onClick = { projectToDelete = null }, textColor = DeepSourceTextMuted) }
             )
         }
         if (state.canManageTasks) projectToFinish?.let { project ->
-            androidx.compose.material3.AlertDialog(
+            DeepSourceAlertDialog(
                 onDismissRequest = { projectToFinish = null },
                 title = { Text("Terminar proyecto", color = MainText) },
                 text = { Text("¿Marcar \"${project.name}\" como terminado? Pasará a Completados y cambiará a turquesa.", color = MutedText) },
                 confirmButton = {
-                    TextButton(onClick = {
+                    DialogTextButton("Terminar", textColor = PrimaryTeal, onClick = {
                         viewModel.finishProject(project.id)
                         projectToFinish = null
-                    }) { Text("Terminar", color = PrimaryTeal) }
+                    })
                 },
                 dismissButton = {
-                    TextButton(onClick = { projectToFinish = null }) { Text("Cancelar", color = MutedText) }
+                    DialogTextButton("Cancelar", onClick = { projectToFinish = null }, textColor = DeepSourceTextMuted)
                 },
-                containerColor = DeepSourceBlueAccent03.copy(alpha = 0.88f)
+                containerColor = DeepSourceBlueAccent03.copy(alpha = DialogGlassOpacity)
             )
         }
         if (isAdmin && createDialogOpen) {
@@ -437,43 +477,95 @@ private fun ProjectIntro(userName: String) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProjectFilters(
     selected: ProjectCategory,
     projects: Map<ProjectCategory, List<Project>>,
-    onSelect: (ProjectCategory) -> Unit,
-    onCreate: (() -> Unit)?
+    onSelect: (ProjectCategory) -> Unit
 ) {
-    FlowRow(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        for (category in ProjectCategory.entries) {
-            val active = selected == category
-            val shape = RoundedCornerShape(50)
-            Surface(
-                modifier = Modifier.align(Alignment.CenterVertically).clip(shape)
-                    .selectable(active, role = Role.Tab, onClick = { onSelect(category) }),
-                color = if (active) ActiveTeal else DeepSourceWhiteOverlay04,
-                shape = shape,
-                border = if (active) null else BorderStroke(1.dp, GlassBorder)
-            ) {
-                Text("${category.label} · ${projects[category].orEmpty().size}",
-                    color = if (active) DeepSourceWhite else MutedText,
-                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp))
-            }
-        }
-        if (onCreate != null) Surface(
-            modifier = Modifier.align(Alignment.CenterVertically).clip(RoundedCornerShape(14.dp)).clickable(onClick = onCreate),
-            color = DeepSourceTealAccentOverlay03,
-            shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(1.dp, PrimaryTeal)
+    val categories = ProjectCategory.entries
+    val labels = categories.map {
+        "${it.label} · ${projects[it].orEmpty().size}"
+    }
+
+    val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
+    val scrollState = rememberScrollState()
+
+    val style = LocalTextStyle.current.copy(
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold
+    )
+
+    BoxWithConstraints(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(DeepSourceBlueAccent08.copy(alpha = 0.72f))
+            .selectableGroup()
+            .padding(3.dp)
+    ) {
+        val minimumWidth = maxOf(
+            48.dp,
+            labels.maxOf { label ->
+                with(density) {
+                    textMeasurer.measure(
+                        text = label,
+                        style = style,
+                        maxLines = 1,
+                        softWrap = false
+                    ).size.width.toDp()
+                }
+            } + 13.dp
+        )
+
+        val fits = maxWidth >= minimumWidth * categories.size
+
+        Row(
+            modifier = if (fits)
+                Modifier.fillMaxWidth()
+            else
+                Modifier.horizontalScroll(scrollState),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(Modifier.padding(horizontal = 9.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("+", color = PrimaryTeal, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                Text("Crear", color = MainText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            categories.forEachIndexed { index, category ->
+                val active = selected == category
+
+                Box(
+                    modifier = Modifier
+                        .then(
+                            if (fits) Modifier.weight(1f)
+                            else Modifier.width(minimumWidth)
+                        )
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .selectable(
+                            selected = active,
+                            role = Role.Tab,
+                            onClick = { onSelect(category) }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        Modifier.fillMaxWidth()
+                            .heightIn(min = 40.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(
+                                if (active) DeepSourceTeal
+                                else DeepSourceTransparent
+                            )
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = labels[index],
+                            style = style,
+                            color = if (active) DeepSourceInk else MutedText,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
             }
         }
     }
@@ -511,7 +603,8 @@ private fun ProjectStatusLegend(expanded: Boolean, onToggle: () -> Unit) {
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     rows.forEach { statuses ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
                             statuses.forEach { status ->
                                 if (status == null) {
                                     Spacer(Modifier.weight(1f))
@@ -538,7 +631,7 @@ private fun ProjectStatusLegend(expanded: Boolean, onToggle: () -> Unit) {
 private fun StatusLegendItem(status: ProjectStatus, modifier: Modifier = Modifier) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(8.dp).background(Color(status.color), CircleShape))
-        Text(status.label, color = MutedText, fontSize = 9.sp, maxLines = 1)
+        Text(status.label, color = MutedText, fontSize = 9.sp)
     }
 }
 
@@ -590,12 +683,12 @@ fun ProjectCard(project: Project, selected: Boolean, onClick: () -> Unit, iconRe
         border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) PrimaryTeal else GlassBorder),
         shadowElevation = if (selected) 10.dp else 0.dp
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.graphicsLayer { alpha = finishedAlpha }) {
                     ProjectStatusIcon(accent, iconRes)
                 }
-                Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(Modifier.weight(1f).padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(project.name, color = MainText, fontSize = 17.sp, lineHeight = 21.sp)
                     Text("${project.client} · ${project.description}", color = MutedText, fontSize = 12.sp)
                 }
@@ -608,10 +701,10 @@ fun ProjectCard(project: Project, selected: Boolean, onClick: () -> Unit, iconRe
                     Box(Modifier.size(28.dp).background(ActiveTeal, CircleShape), contentAlignment = Alignment.Center) { CheckGlyph() }
                 } else ChevronGlyph()
             }
-            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("${project.registeredTimeLabel} registradas", color = MainText, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                    Text("de ${project.totalTimeLabel}", color = SubtleText, fontSize = 12.sp)
+                    Text("${project.registeredTimeLabel} registradas", color = MainText, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, modifier = Modifier.weight(1f).alignByBaseline().padding(end = 8.dp))
+                    Text("de ${project.totalTimeLabel}", color = SubtleText, fontSize = 12.sp, modifier = Modifier.alignByBaseline(), textAlign = TextAlign.End)
                 }
                 LinearProgressIndicator(
                     progress = { animatedProgress },
@@ -629,7 +722,7 @@ fun ProjectCard(project: Project, selected: Boolean, onClick: () -> Unit, iconRe
 private fun ProjectStatusIcon(accent: Color, iconRes: Int) {
     Box(
         modifier = Modifier
-            .size(52.dp)
+            .size(44.dp)
             .clip(CircleShape)
             .background(accent.copy(alpha = .18f)),
         contentAlignment = Alignment.Center
@@ -637,7 +730,7 @@ private fun ProjectStatusIcon(accent: Color, iconRes: Int) {
         Image(
             painter = painterResource(iconRes),
             contentDescription = "Icono del proyecto",
-            modifier = Modifier.size(34.dp),
+            modifier = Modifier.size(30.dp),
             contentScale = ContentScale.Fit
         )
     }
@@ -714,13 +807,15 @@ private fun CreateProjectDialog(
         cursorColor = PrimaryTeal
     )
 
-    Dialog(onDismissRequest = { if (!isSaving) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    ResizingDialog(onDismissRequest = { if (!isSaving) onDismiss() }, wide = true) {
         val focus = LocalFocusManager.current
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).imePadding()
-                .clip(RoundedCornerShape(24.dp)).background(DeepSourceDarkSurface06.copy(alpha = 0.75f))
+            modifier = Modifier.fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 12.dp)
+                .clip(RoundedCornerShape(24.dp)).background(DeepSourceDarkSurface06.copy(alpha = DialogGlassOpacity))
                 .border(1.dp, GlassBorder, RoundedCornerShape(24.dp))
-                .verticalScroll(rememberScrollState()).padding(20.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(if (project == null) "Crear proyecto" else "Editar proyecto", color = MainText, fontSize = 21.sp, fontWeight = FontWeight.Bold)
@@ -767,16 +862,17 @@ private fun CreateProjectDialog(
             fields?.icon?.let { Text("⚠  $it", color = DeepSourceRedAccent05, fontSize = 12.sp) }
             if (project == null) ProjectInitialTasksFields(initialTasks, !isSaving) { initialTasks = it }
             if (error != null) Text(error, color = DeepSourceRedAccent05, fontSize = 12.sp)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onDismiss, enabled = !isSaving) { Text("Cancelar", color = MutedText) }
-                Button(onClick = {
-                    focus.clearFocus()
-                    onCreate(name, client, description, hours, selectedIcon, initialTasks)
-                }, enabled = !isSaving,
-                    colors = ButtonDefaults.buttonColors(containerColor = ActiveTeal),
-                    shape = RoundedCornerShape(12.dp)) {
-                    Text(if (isSaving) "Guardando..." else if (project == null) "Crear proyecto" else "Guardar cambios", color = DeepSourceWhite)
-                }
+            DialogActions {
+                DialogTextButton("Cancelar", onClick = onDismiss, enabled = !isSaving, textColor = DeepSourceTextMuted)
+                DialogPrimaryButton(
+                    text = if (isSaving) "Guardando..." else if (project == null) "Crear proyecto" else "Guardar cambios",
+                    onClick = {
+                        focus.clearFocus()
+                        onCreate(name, client, description, hours, selectedIcon, initialTasks)
+                    },
+                    enabled = !isSaving,
+                    shape = RoundedCornerShape(12.dp)
+                )
             }
         }
     }

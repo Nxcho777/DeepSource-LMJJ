@@ -30,17 +30,19 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -50,6 +52,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -68,10 +72,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.KeyboardType
@@ -80,6 +86,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cl.duoc.deepsource.ui.theme.DeepSourceInk
+import cl.duoc.deepsource.ui.theme.DeepSourceTeal
 import cl.duoc.deepsource.R
 import cl.duoc.deepsource.ui.viewmodel.LoginViewModel
 import cl.duoc.deepsource.ui.viewmodel.AuthForm
@@ -98,12 +106,12 @@ fun LoginScreen(viewModel: LoginViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val session by viewModel.session.collectAsStateWithLifecycle()
 
-    Box(Modifier.fillMaxSize().background(LoginSurface).imePadding()) {
+    Box(Modifier.fillMaxSize().background(LoginSurface)) {
         LoginAmbientBackground()
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
+                .safeDrawingPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -213,11 +221,12 @@ private fun AccountAction(label: String, busy: Boolean, onClick: () -> Unit, bus
         onClick = onClick, enabled = !busy,
         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
         shape = RoundedCornerShape(14.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = LoginTeal, contentColor = Color.White),
+        colors = ButtonDefaults.buttonColors(containerColor = DeepSourceTeal, contentColor = DeepSourceInk),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 24.dp, vertical = 8.dp)
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (busy) busyLabel else label, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Text(if (busy) busyLabel else label, fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                textAlign = TextAlign.Center)
             ArrowGlyph()
         }
     }
@@ -280,23 +289,33 @@ private fun LoginCard(
     onRegister: () -> Unit,
     onLogin: () -> Unit
 ) {
-    AuthCard("Sign In", "Accede a tu espacio de trabajo", icon = { UserGlyph(27.dp) }) {
-        Column(verticalArrangement = Arrangement.spacedBy(17.dp)) {
-            LoginField("Username", username, onUsernameChange, LoginFieldKind.User, errorMessage = usernameError)
-            LoginField(
-                "Password",
-                password,
-                onPasswordChange,
-                LoginFieldKind.Password,
-                passwordVisible,
-                onPasswordVisibilityChange,
-                errorMessage = passwordError
-            )
+    val passwordLabel = "Password"
+    val textStyle = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
+    val textMeasurer = rememberTextMeasurer()
+    val labelWidth = with(LocalDensity.current) {
+        textMeasurer.measure(passwordLabel, style = textStyle).size.width.toDp()
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // El campo reserva 48 dp por icono y 16 dp de relleno por lado.
+        val cardPadding = ((maxWidth - labelWidth - 128.dp) / 2).coerceIn(8.dp, 20.dp)
+        AuthCard("Sign In", "Accede a tu espacio de trabajo", icon = { UserGlyph(27.dp) }, horizontalPadding = cardPadding) {
+            Column(verticalArrangement = Arrangement.spacedBy(17.dp)) {
+                LoginField("Username", username, onUsernameChange, LoginFieldKind.User, errorMessage = usernameError)
+                LoginField(
+                    passwordLabel,
+                    password,
+                    onPasswordChange,
+                    LoginFieldKind.Password,
+                    passwordVisible,
+                    onPasswordVisibilityChange,
+                    errorMessage = passwordError
+                )
+            }
+            LoginOptions(rememberMe, onRememberMeChange, onGoogleHelp, onPasswordHelp)
+            AccountAction("LOGIN", busy, onLogin, busyLabel = "LOGIN")
+            Text("Crear cuenta", color = LoginTeal, modifier = Modifier.clickable(enabled = !busy, onClick = onRegister))
+            AuthFeedback(message, loginError)
         }
-        LoginOptions(rememberMe, onRememberMeChange, onGoogleHelp, onPasswordHelp)
-        AccountAction("LOGIN", busy, onLogin, busyLabel = "LOGIN")
-        Text("Crear cuenta", color = LoginTeal, modifier = Modifier.clickable(enabled = !busy, onClick = onRegister))
-        AuthFeedback(message, loginError)
     }
 }
 
@@ -305,6 +324,7 @@ private fun AuthCard(
     title: String,
     subtitle: String,
     icon: @Composable () -> Unit,
+    horizontalPadding: androidx.compose.ui.unit.Dp = 20.dp,
     content: @Composable () -> Unit
 ) {
     val shape = RoundedCornerShape(24.dp)
@@ -314,7 +334,7 @@ private fun AuthCard(
             .clip(shape)
             .background(Brush.verticalGradient(listOf(DeepSourceColor_1AFFFFFF, DeepSourceColor_0DFFFFFF)), shape)
             .border(1.dp, DeepSourceColor_33FFFFFF, shape)
-            .padding(horizontal = 20.dp, vertical = 24.dp),
+            .padding(horizontal = horizontalPadding, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -332,6 +352,7 @@ private fun AuthCard(
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun LoginOptions(
     rememberMe: Boolean,
     onRememberMeChange: (Boolean) -> Unit,
@@ -340,7 +361,7 @@ private fun LoginOptions(
 ) {
     OutlinedButton(
         onClick = onGoogleHelp,
-        modifier = Modifier.fillMaxWidth().height(46.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
         shape = RoundedCornerShape(14.dp),
         border = BorderStroke(1.dp, DeepSourceColor_33FFFFFF),
         colors = ButtonDefaults.outlinedButtonColors(
@@ -362,13 +383,19 @@ private fun LoginOptions(
             Text(
                 "Iniciar sesión con Google",
                 fontSize = 13.sp,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center
             )
         }
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
         Row(
-            modifier = Modifier.clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { onRememberMeChange(!rememberMe) },
+            modifier = Modifier.align(Alignment.CenterVertically)
+                .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { onRememberMeChange(!rememberMe) },
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -379,8 +406,9 @@ private fun LoginOptions(
             "Forgot password?",
             color = LoginMuted,
             fontSize = 12.sp,
+            textAlign = TextAlign.Center,
             textDecoration = TextDecoration.Underline,
-            modifier = Modifier.clickable(onClick = onPasswordHelp)
+            modifier = Modifier.align(Alignment.CenterVertically).clickable(onClick = onPasswordHelp)
         )
     }
 }
@@ -524,10 +552,11 @@ private fun CheckGlyph() {
 
 @Composable
 private fun ArrowGlyph() {
+    val tint = LocalContentColor.current
     Canvas(Modifier.size(18.dp)) {
         val stroke = 1.8.dp.toPx()
-        drawLine(Color.White, Offset(size.width * .15f, size.height / 2), Offset(size.width * .83f, size.height / 2), stroke, StrokeCap.Round)
-        drawLine(Color.White, Offset(size.width * .58f, size.height * .24f), Offset(size.width * .83f, size.height / 2), stroke, StrokeCap.Round)
-        drawLine(Color.White, Offset(size.width * .83f, size.height / 2), Offset(size.width * .58f, size.height * .76f), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(size.width * .15f, size.height / 2), Offset(size.width * .83f, size.height / 2), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(size.width * .58f, size.height * .24f), Offset(size.width * .83f, size.height / 2), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(size.width * .83f, size.height / 2), Offset(size.width * .58f, size.height * .76f), stroke, StrokeCap.Round)
     }
 }

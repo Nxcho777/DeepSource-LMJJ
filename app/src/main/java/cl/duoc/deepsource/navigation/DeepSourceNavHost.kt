@@ -10,14 +10,16 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -38,6 +40,7 @@ import cl.duoc.deepsource.ui.screen.RegisterTimeScreen
 import cl.duoc.deepsource.ui.viewmodel.LoginViewModel
 import cl.duoc.deepsource.ui.viewmodel.AdminManagementViewModel
 import cl.duoc.deepsource.ui.viewmodel.WorkspaceViewModel
+import cl.duoc.deepsource.ui.viewmodel.ProjectCategory
 import cl.duoc.deepsource.ui.WidgetNavigationRequest
 
 private const val TRANSITION_DURATION = 367
@@ -99,6 +102,7 @@ internal fun DeepSourceAuthenticatedContent(
     administration: AdminManagementViewModel? = null
 ) {
     val tabsController = rememberNavController()
+    val projectCategory = rememberSaveable { mutableStateOf(ProjectCategory.ACTIVE) }
     val density = LocalDensity.current
     val distancePx = with(density) { 36.dp.roundToPx() }
     val backStackEntry by tabsController.currentBackStackEntryAsState()
@@ -126,11 +130,11 @@ internal fun DeepSourceAuthenticatedContent(
 
     // La pantalla y Liquid Glass nacen en la misma composición.
     // Solo las pantallas interiores se animan entre pestañas.
-    Box(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         NavHost(
             navController = tabsController,
             startDestination = initialTab,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.weight(1f).fillMaxSize().clipToBounds(),
             enterTransition = {
                 val from = tabIndex(initialState.destination.route)
                 val to = tabIndex(targetState.destination.route)
@@ -164,14 +168,16 @@ internal fun DeepSourceAuthenticatedContent(
                     },
                     onProfile = {
                         tabsController.navigateTab(AppDestination.Profile.route)
-                    }
+                    },
+                    categoryState = projectCategory
                 )
             }
 
             composable(AppDestination.RegisterTime.route) {
                 RegisterTimeScreen(
                     workspaceViewModel,
-                    onProjects = {
+                    onReceiptAccepted = {
+                        projectCategory.value = ProjectCategory.ACTIVE
                         tabsController.navigateTab(AppDestination.Projects.route)
                     },
                     onProfile = {
@@ -196,7 +202,6 @@ internal fun DeepSourceAuthenticatedContent(
         }
 
         DeepSourceBottomNavigation(
-            modifier = Modifier.align(Alignment.BottomCenter),
             activeTab = activeTab,
             onProjects = {
                 tabsController.navigateTab(AppDestination.Projects.route)

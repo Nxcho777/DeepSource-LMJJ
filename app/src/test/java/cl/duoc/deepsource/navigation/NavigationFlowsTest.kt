@@ -91,7 +91,46 @@ class NavigationFlowsTest {
         compose.onNodeWithText("Proyectos", substring = false).performClick()
         compose.mainClock.advanceTimeBy(800)
         compose.onNodeWithText("Actualizar catálogo").assertExists()
+        compose.onNodeWithTag("create-project").assertDoesNotExist()
         compose.onNodeWithText("Cerrar sesión").assertDoesNotExist()
+    }
+
+    @Test
+    fun acceptingAReceiptReturnsToActiveProjectsFromEitherCategory() {
+        showHost(AppDestination.Projects.route)
+        val active = compose.onNodeWithText("Activos ·", substring = true)
+        val archived = compose.onNodeWithText("Archivados ·", substring = true)
+
+        for (category in listOf(active, archived)) {
+            category.performClick()
+            compose.mainClock.advanceTimeByFrame()
+            category.assertIsSelected()
+            compose.onNodeWithText("Registro").performClick()
+            compose.mainClock.advanceTimeBy(800)
+            compose.runOnIdle { workspace.saveTimeEntry() }
+            compose.onNodeWithText("NUEVO REGISTRO").assertExists()
+
+            // Salir de Registro sin guardar conserva la subpestaña anterior.
+            compose.onNodeWithText("Proyectos").performClick()
+            compose.mainClock.advanceTimeBy(800)
+            category.assertIsSelected()
+
+            compose.onNodeWithText("Registro").performClick()
+            compose.mainClock.advanceTimeBy(800)
+            compose.runOnIdle {
+                workspace.selectProject("project-1")
+                val task = workspace.uiState.value.tasks.first { it.projectId == "project-1" }
+                workspace.selectTask(task)
+                workspace.setHours("01")
+                workspace.saveTimeEntry()
+            }
+            compose.waitUntil(5_000) { workspace.registerState.value.receipt != null }
+            compose.mainClock.advanceTimeBy(800)
+            compose.onNodeWithText("Aceptar").performClick()
+            compose.mainClock.advanceTimeBy(1_200)
+            active.assertIsSelected()
+            compose.onNodeWithText("NUEVO REGISTRO").assertDoesNotExist()
+        }
     }
 
     @Test

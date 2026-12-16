@@ -47,7 +47,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -60,6 +59,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -97,7 +97,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import cl.duoc.deepsource.ui.component.ProjectIcons
 import cl.duoc.deepsource.R
 import cl.duoc.deepsource.domain.model.Project
@@ -118,7 +117,18 @@ import kotlinx.coroutines.delay
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
-import androidx.compose.ui.window.DialogProperties
+import cl.duoc.deepsource.ui.component.DialogActions
+import cl.duoc.deepsource.ui.component.BalancedActions
+import cl.duoc.deepsource.ui.component.DialogGlassOpacity
+import cl.duoc.deepsource.ui.component.DialogPrimaryButton
+import cl.duoc.deepsource.ui.component.DialogTextButton
+import cl.duoc.deepsource.ui.component.OutlineAction
+import cl.duoc.deepsource.ui.component.OutlineActionButton
+import cl.duoc.deepsource.ui.theme.DeepSourceInk
+import cl.duoc.deepsource.ui.theme.DeepSourceTeal
+import cl.duoc.deepsource.ui.theme.DeepSourceTextMuted
+import cl.duoc.deepsource.ui.theme.DeepSourceColor_FFFFC36A
+import cl.duoc.deepsource.ui.component.ResizingDialog
 import cl.duoc.deepsource.ui.components.DeepSourceAnimatedBackground
 
 private val RegisterSurface = DeepSourceColor_FF080D1C
@@ -134,7 +144,7 @@ private enum class DurationPickerStep { Hours, Minutes }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RegisterTimeScreen(viewModel: WorkspaceViewModel, onProjects: () -> Unit, onProfile: () -> Unit) {
+fun RegisterTimeScreen(viewModel: WorkspaceViewModel, onReceiptAccepted: () -> Unit, onProfile: () -> Unit) {
     val context = LocalContext.current
     val workspace by viewModel.uiState.collectAsStateWithLifecycle()
     val owner = workspace.currentUserId
@@ -187,12 +197,12 @@ fun RegisterTimeScreen(viewModel: WorkspaceViewModel, onProjects: () -> Unit, on
     if (taskPickerOpen && project != null) {
         val availableTasks = workspace.tasks.filter { it.projectId == project.id && !it.archived }
         val taskPhase = workspace.catalogPhase(availableTasks.isNotEmpty())
-        androidx.compose.ui.window.Dialog(onDismissRequest = { taskPickerOpen = false }) {
+        ResizingDialog(onDismissRequest = { taskPickerOpen = false }) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(taskDialogShape)
-                    .background(RegisterSurface.copy(alpha = 0.52f))
+                    .background(RegisterSurface.copy(alpha = DialogGlassOpacity))
                     .border(1.dp, RegisterBorder, taskDialogShape)
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -200,35 +210,40 @@ fun RegisterTimeScreen(viewModel: WorkspaceViewModel, onProjects: () -> Unit, on
                 Text("Tareas de ${project.name}", color = RegisterText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 Text("Selecciona una actividad para registrar tu tiempo.", color = RegisterMuted, fontSize = 12.sp)
                 Column(
-                    modifier = Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                    modifier = Modifier.weight(1f, fill = false).heightIn(max = 320.dp)
+                        .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     CatalogFeedback(taskPhase, workspace.catalogRequest, error = workspace.error, retry = viewModel::refreshCatalog)
                     if (taskPhase == CatalogPhase.INITIAL) SkeletonRows(SkeletonKind.TASK)
                     if (taskPhase == CatalogPhase.EMPTY) Text("Aún no hay tareas en este proyecto.", color = RegisterMuted, fontSize = 12.sp)
                     availableTasks.forEach { task ->
-                        TaskCatalogCard(task) {
+                        val actions: (@Composable () -> Unit)? = if (workspace.canManageTasks) {
+                            {
+                                BalancedActions {
+                                    OutlineActionButton("Editar", action = OutlineAction.Edit, onClick = {
+                                        viewModel.resetTaskState()
+                                        taskToEdit = task
+                                        taskPickerOpen = false
+                                        createTaskOpen = true
+                                    })
+                                    OutlineActionButton("Eliminar", action = OutlineAction.Delete, onClick = {
+                                        taskPickerOpen = false
+                                        taskToDelete = task
+                                    })
+                                }
+                            }
+                        } else null
+                        TaskCatalogCard(task, actions = actions) {
                             viewModel.selectTask(task)
                             taskPickerOpen = false
-                        }
-                        if (workspace.canManageTasks) {
-                            Row {
-                                TextButton(onClick = {
-                                    viewModel.resetTaskState()
-                                    taskToEdit = task
-                                    taskPickerOpen = false
-                                    createTaskOpen = true
-                                }) { Text("Editar", color = RegisterTeal) }
-                                TextButton(onClick = {
-                                    taskPickerOpen = false
-                                    taskToDelete = task
-                                }) { Text("Eliminar", color = DeepSourceColor_FFE43939) }
-                            }
                         }
                     }
                 }
                 androidx.compose.material3.HorizontalDivider(color = RegisterBorder)
-                if (workspace.canManageTasks) TextButton(
+                if (workspace.canManageTasks) DialogPrimaryButton(
+                    text = "Crear tarea",
+                    fontWeight = FontWeight.SemiBold,
                     onClick = {
                         viewModel.resetTaskState()
                         taskToEdit = null
@@ -236,9 +251,7 @@ fun RegisterTimeScreen(viewModel: WorkspaceViewModel, onProjects: () -> Unit, on
                         createTaskOpen = true
                     },
                     modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("+ Crear nueva tarea", color = RegisterTeal, fontWeight = FontWeight.SemiBold)
-                }
+                )
             }
         }
     }
@@ -255,14 +268,14 @@ fun RegisterTimeScreen(viewModel: WorkspaceViewModel, onProjects: () -> Unit, on
     }
 
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Column(Modifier.fillMaxSize()) {
             RegisterHeader()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
-                    .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 132.dp),
+                    .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Column(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 900.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -351,17 +364,18 @@ fun RegisterTimeScreen(viewModel: WorkspaceViewModel, onProjects: () -> Unit, on
                     Button(
                         onClick = viewModel::saveTimeEntry,
                         enabled = workspace.canRegisterTime && form.isValid && !form.isSaving && form.receipt == null && !workspace.isLoading && project != null && user != null,
-                        modifier = Modifier.fillMaxWidth().height(54.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = RegisterAction,
-                            contentColor = Color.White,
+                            containerColor = DeepSourceTeal,
+                            contentColor = DeepSourceInk,
                             disabledContainerColor = DeepSourceColor_FF365B61,
                             disabledContentColor = DeepSourceColor_FFAEB9D0
                         )
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Guardar registro", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Text("Guardar registro", fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                             CheckGlyph()
                         }
                     }
@@ -398,14 +412,7 @@ fun RegisterTimeScreen(viewModel: WorkspaceViewModel, onProjects: () -> Unit, on
                 }
             )
 
-            Dialog(
-                onDismissRequest = {
-                    datePickerOpen = false
-                },
-                properties = DialogProperties(
-                    usePlatformDefaultWidth = false
-                )
-            ) {
+            ResizingDialog(onDismissRequest = { datePickerOpen = false }, wide = true) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -417,6 +424,7 @@ fun RegisterTimeScreen(viewModel: WorkspaceViewModel, onProjects: () -> Unit, on
                             RegisterBorder,
                             RoundedCornerShape(24.dp)
                         )
+                        .verticalScroll(rememberScrollState())
                         .padding(bottom = 12.dp)
                 ) {
 
@@ -454,18 +462,13 @@ fun RegisterTimeScreen(viewModel: WorkspaceViewModel, onProjects: () -> Unit, on
                         holidays[Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()]
                     }
                     selectedHoliday?.let {
-                        Text("Feriado nacional: $it", color = RegisterTeal, fontSize = 12.sp,
+                        Text("Feriado nacional: $it", color = DeepSourceColor_FFFFC36A, fontSize = 12.sp,
                             modifier = Modifier.padding(horizontal = 24.dp))
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TextButton(onClick = { datePickerOpen = false }) {
-                            Text("Cancelar", color = RegisterMuted)
-                        }
-                        TextButton(
+                    DialogActions(Modifier.padding(horizontal = 16.dp)) {
+                        DialogTextButton("Cancelar", onClick = { datePickerOpen = false }, textColor = DeepSourceTextMuted)
+                        DialogTextButton(
+                            text = "Confirmar",
                             onClick = {
                                 datePickerState.selectedDateMillis?.let { millis ->
                                     val selectedDate = Instant.ofEpochMilli(millis)
@@ -475,15 +478,10 @@ fun RegisterTimeScreen(viewModel: WorkspaceViewModel, onProjects: () -> Unit, on
                                 }
                                 datePickerOpen = false
                             },
-                            enabled = datePickerState.selectedDateMillis != null
-                        ) {
-                            Text(
-                                "Confirmar",
-                                color = if (datePickerState.selectedDateMillis != null)
-                                    RegisterTeal else RegisterSubtle,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+                            enabled = datePickerState.selectedDateMillis != null,
+                            textColor = if (datePickerState.selectedDateMillis != null) RegisterTeal else RegisterSubtle,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
@@ -492,7 +490,7 @@ fun RegisterTimeScreen(viewModel: WorkspaceViewModel, onProjects: () -> Unit, on
         if (projectPickerOpen) {
             val availableProjects = workspace.visibleProjects.filterNot { it.archived }
             val pickerPhase = workspace.catalogPhase(availableProjects.isNotEmpty())
-            Dialog(onDismissRequest = { projectPickerOpen = false }) {
+            ResizingDialog(onDismissRequest = { projectPickerOpen = false }) {
                 Column(
                     modifier = Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(24.dp))
@@ -503,7 +501,10 @@ fun RegisterTimeScreen(viewModel: WorkspaceViewModel, onProjects: () -> Unit, on
                 ) {
                     Text("Cambiar proyecto", color = RegisterText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     Text("Selecciona el proyecto para este registro.", color = RegisterMuted, fontSize = 13.sp)
-                    Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(
+                        Modifier.weight(1f, fill = false).heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         CatalogFeedback(pickerPhase, workspace.catalogRequest, error = workspace.error, retry = viewModel::refreshCatalog)
                         if (pickerPhase == CatalogPhase.INITIAL) SkeletonRows(SkeletonKind.SELECTOR)
                         if (pickerPhase == CatalogPhase.EMPTY) Text("No hay proyectos disponibles.", color = RegisterMuted, fontSize = 12.sp)
@@ -536,14 +537,14 @@ fun RegisterTimeScreen(viewModel: WorkspaceViewModel, onProjects: () -> Unit, on
                             }
                         }
                     }
-                    TextButton(onClick = { projectPickerOpen = false }, modifier = Modifier.align(Alignment.End)) {
-                        Text("Cancelar", color = RegisterTeal)
+                    DialogActions {
+                        DialogTextButton("Cancelar", onClick = { projectPickerOpen = false }, textColor = DeepSourceTextMuted)
                     }
                 }
             }
         }
         if (durationPickerOpen) {
-            Dialog(onDismissRequest = { durationPickerOpen = false }) {
+            ResizingDialog(onDismissRequest = { durationPickerOpen = false }) {
                 val dialogShape = RoundedCornerShape(24.dp)
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -582,7 +583,7 @@ fun RegisterTimeScreen(viewModel: WorkspaceViewModel, onProjects: () -> Unit, on
         form.receipt?.let { receipt ->
             TimeReceiptDialog(receipt) {
                 viewModel.acceptReceipt()
-                onProjects()
+                onReceiptAccepted()
             }
         }
     }
@@ -675,7 +676,7 @@ private fun DateField(date: LocalDate?, errorMessage: String?, onClick: () -> Un
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Text("Fecha", color = RegisterMuted, fontSize = 12.sp)
         Row(
-            modifier = Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(14.dp)).background(DeepSourceColor_90142035).border(1.dp, if (errorMessage != null) RegisterError else RegisterBorder, RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(horizontal = 14.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(14.dp)).background(DeepSourceColor_90142035).border(1.dp, if (errorMessage != null) RegisterError else RegisterBorder, RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -786,7 +787,7 @@ private fun DurationPickerDialog(
     val value = if (selectingHours) hours else minutes
     val max = if (selectingHours) 23 else 59
     Column(
-        Modifier.fillMaxWidth().padding(22.dp),
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(22.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -798,23 +799,23 @@ private fun DurationPickerDialog(
             maxValue = max,
             onValueChange = if (selectingHours) onHoursChange else onMinutesChange
         )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TextButton(
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            DialogTextButton(
+                text = if (selectingHours) "Cancelar" else "Atrás",
                 onClick = if (selectingHours) onCancel else onBack,
-                modifier = Modifier.weight(1f).height(50.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 50.dp),
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.textButtonColors(contentColor = RegisterMuted)
-            ) {
-                Text(if (selectingHours) "Cancelar" else "Atrás", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            }
-            Button(
+                colors = ButtonDefaults.textButtonColors(contentColor = DeepSourceTextMuted),
+                fontWeight = FontWeight.SemiBold
+            )
+            DialogPrimaryButton(
+                text = if (selectingHours) "Continuar" else "Confirmar",
                 onClick = if (selectingHours) onContinue else onConfirm,
-                modifier = Modifier.weight(1f).height(50.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 50.dp),
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = RegisterAction, contentColor = Color.White)
-            ) {
-                Text(if (selectingHours) "Continuar" else "Confirmar", fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            }
+                fontWeight = FontWeight.Bold
+            )
         }
     }
 }
@@ -890,11 +891,11 @@ private fun DurationSummary(hours: String, minutes: String) {
     val hoursText = hours.ifBlank { "0" }
     val minutesText = minutes.ifBlank { "00" }.padStart(2, '0')
     Row(
-        Modifier.fillMaxWidth().height(72.dp).clip(RoundedCornerShape(20.dp)).background(DeepSourceColor_90142035).border(1.dp, DeepSourceColor_4D42C7B8, RoundedCornerShape(20.dp)).padding(horizontal = 18.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        Modifier.fillMaxWidth().heightIn(min = 72.dp).clip(RoundedCornerShape(20.dp)).background(DeepSourceColor_90142035).border(1.dp, DeepSourceColor_4D42C7B8, RoundedCornerShape(20.dp)).padding(horizontal = 18.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text("Duración del registro", color = RegisterMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             Text("$hoursText h $minutesText min", color = RegisterText, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         }
@@ -909,4 +910,11 @@ private fun DurationSummary(hours: String, minutes: String) {
 @Composable private fun CalendarGlyph() { Canvas(Modifier.size(18.dp)) { val stroke = Stroke(1.7.dp.toPx(), cap = StrokeCap.Round); drawRoundRect(RegisterMuted, Offset(size.width * .13f, size.height * .19f), Size(size.width * .74f, size.height * .67f), androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()), stroke); drawLine(RegisterMuted, Offset(size.width * .13f, size.height * .42f), Offset(size.width * .87f, size.height * .42f), 1.7.dp.toPx()); drawLine(RegisterMuted, Offset(size.width * .35f, size.height * .10f), Offset(size.width * .35f, size.height * .30f), 1.7.dp.toPx(), StrokeCap.Round); drawLine(RegisterMuted, Offset(size.width * .65f, size.height * .10f), Offset(size.width * .65f, size.height * .30f), 1.7.dp.toPx(), StrokeCap.Round) } }
 @Composable private fun DownGlyph() { Canvas(Modifier.size(16.dp)) { drawLine(RegisterMuted, Offset(size.width * .25f, size.height * .38f), Offset(size.width * .50f, size.height * .63f), 1.8.dp.toPx(), StrokeCap.Round); drawLine(RegisterMuted, Offset(size.width * .50f, size.height * .63f), Offset(size.width * .75f, size.height * .38f), 1.8.dp.toPx(), StrokeCap.Round) } }
 @Composable private fun ChevronGlyph() { Canvas(Modifier.size(20.dp)) { drawLine(RegisterMuted, Offset(size.width * .38f, size.height * .22f), Offset(size.width * .64f, size.height * .50f), 1.8.dp.toPx(), StrokeCap.Round); drawLine(RegisterMuted, Offset(size.width * .64f, size.height * .50f), Offset(size.width * .38f, size.height * .78f), 1.8.dp.toPx(), StrokeCap.Round) } }
-@Composable private fun CheckGlyph() { Canvas(Modifier.size(18.dp)) { drawLine(Color.White, Offset(size.width * .18f, size.height * .52f), Offset(size.width * .42f, size.height * .74f), 1.9.dp.toPx(), StrokeCap.Round); drawLine(Color.White, Offset(size.width * .42f, size.height * .74f), Offset(size.width * .82f, size.height * .25f), 1.9.dp.toPx(), StrokeCap.Round) } }
+@Composable
+private fun CheckGlyph() {
+    val tint = LocalContentColor.current
+    Canvas(Modifier.size(18.dp)) {
+        drawLine(tint, Offset(size.width * .18f, size.height * .52f), Offset(size.width * .42f, size.height * .74f), 1.9.dp.toPx(), StrokeCap.Round)
+        drawLine(tint, Offset(size.width * .42f, size.height * .74f), Offset(size.width * .82f, size.height * .25f), 1.9.dp.toPx(), StrokeCap.Round)
+    }
+}

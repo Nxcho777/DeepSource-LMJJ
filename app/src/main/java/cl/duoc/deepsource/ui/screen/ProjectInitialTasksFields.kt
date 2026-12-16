@@ -2,10 +2,8 @@ package cl.duoc.deepsource.ui.screen
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -22,8 +20,11 @@ import cl.duoc.deepsource.domain.model.InitialTaskDraft
 import cl.duoc.deepsource.domain.model.MAX_INITIAL_TASKS
 import cl.duoc.deepsource.domain.model.toTimeLabel
 import cl.duoc.deepsource.domain.model.validateCatalogFields
-import cl.duoc.deepsource.ui.theme.DeepSourceRedAccent05
-import cl.duoc.deepsource.ui.theme.DeepSourceTealAccent10
+import cl.duoc.deepsource.ui.component.BalancedActions
+import cl.duoc.deepsource.ui.component.DialogPrimaryButton
+import cl.duoc.deepsource.ui.component.OutlineAction
+import cl.duoc.deepsource.ui.component.OutlineActionButton
+import cl.duoc.deepsource.ui.theme.DeepSourceColor_FFFFC36A
 import cl.duoc.deepsource.ui.theme.DeepSourceTextBright01
 import cl.duoc.deepsource.ui.theme.DeepSourceVioletAccent01
 import cl.duoc.deepsource.ui.viewmodel.CreateProjectUiState
@@ -57,25 +58,20 @@ internal fun ProjectInitialTasksFields(
                 color = DeepSourceVioletAccent01, fontSize = 12.sp)
         }
         for (task in tasks) key(task.id) {
-            TaskCatalogCard(task.asTask(""))
-            Row {
-                TextButton(onClick = { openEditor(task) }, enabled = enabled,
-                    modifier = Modifier.testTag("edit-initial-task")) {
-                    Text("Editar", color = DeepSourceTealAccent10)
+            TaskCatalogCard(task.asTask(""), actions = {
+                BalancedActions {
+                    OutlineActionButton("Editar", onClick = { openEditor(task) }, enabled = enabled,
+                        action = OutlineAction.Edit, modifier = Modifier.testTag("edit-initial-task"))
+                    OutlineActionButton("Retirar", onClick = { onChange(tasks.filterNot { it.id == task.id }) },
+                        enabled = enabled, action = OutlineAction.Delete, modifier = Modifier.testTag("remove-initial-task"))
                 }
-                TextButton(onClick = { onChange(tasks.filterNot { it.id == task.id }) }, enabled = enabled,
-                    modifier = Modifier.testTag("remove-initial-task")) {
-                    Text("Retirar", color = DeepSourceRedAccent05)
-                }
-            }
+            })
         }
         if (tasks.size == MAX_INITIAL_TASKS) {
             Text("Llegaste al máximo de $MAX_INITIAL_TASKS tareas iniciales.",
-                color = DeepSourceVioletAccent01, fontSize = 12.sp)
+                color = DeepSourceColor_FFFFC36A, fontSize = 12.sp)
         }
-        TextButton(onClick = { openEditor(null) }, enabled = enabled && tasks.size < MAX_INITIAL_TASKS) {
-            Text("+ Añadir tarea", color = DeepSourceTealAccent10)
-        }
+        DialogPrimaryButton("+ Añadir tarea", onClick = { openEditor(null) }, enabled = enabled && tasks.size < MAX_INITIAL_TASKS)
     }
 
     if (editorOpen) {

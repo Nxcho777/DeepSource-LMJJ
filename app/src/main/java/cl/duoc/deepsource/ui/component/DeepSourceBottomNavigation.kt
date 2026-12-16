@@ -34,6 +34,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -49,7 +50,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.coroutineScope
@@ -165,12 +170,12 @@ fun DeepSourceBottomNavigation(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
+            .windowInsetsPadding(WindowInsets.safeGestures.only(WindowInsetsSides.Horizontal))
             .padding(
                 horizontal = 12.dp,
                 vertical = 7.dp
             )
-            .height(94.dp)
+            .heightIn(min = 94.dp)
             .onSizeChanged {
                 barWidth = it.width.toFloat()
                     .coerceAtLeast(1f)
@@ -275,7 +280,7 @@ fun DeepSourceBottomNavigation(
             }
     ) {
         Canvas(
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.matchParentSize()
         ) {
             val w = size.width
             val h = size.height
@@ -658,37 +663,38 @@ fun DeepSourceBottomNavigation(
         }
 
         // Botones originales.
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 8.dp)
-                .padding(top = 4.dp)
-                .height(74.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(top = 4.dp, bottom = 16.dp)
+                .heightIn(min = 74.dp),
+            contentAlignment = Alignment.Center
         ) {
-            LiquidGlassItem(
-                label = "Proyectos",
-                tab = DeepSourceTab.Projects,
-                activeTab = activeTab,
-                onClick = onProjects,
-                modifier = Modifier.weight(1f)
-            )
+            val labels = listOf("Proyectos", "Registro", "Perfil")
+            val textMeasurer = rememberTextMeasurer()
+            val density = LocalDensity.current
+            val labelStyle = LocalTextStyle.current.copy(fontSize = 10.sp)
+            val labelWidths = labels.mapIndexed { index, label ->
+                val weight = if (DeepSourceTab.entries[index] == activeTab) FontWeight.Bold else FontWeight.Medium
+                with(density) {
+                    textMeasurer.measure(label, style = labelStyle.copy(fontWeight = weight)).size.width.toDp()
+                } + 1.dp
+            }
+            val tabWidth = maxWidth / labels.size
+            // Los centros siguen en tercios iguales. Las etiquetas pueden usar el espacio libre contiguo.
+            val singleLine = labelWidths.first() <= tabWidth + 16.dp &&
+                labelWidths.last() <= tabWidth + 16.dp &&
+                labelWidths.zipWithNext().all { (left, right) -> (left + right) / 2 + 2.dp <= tabWidth }
 
-            LiquidGlassItem(
-                label = "Registro",
-                tab = DeepSourceTab.Register,
-                activeTab = activeTab,
-                onClick = onRegister,
-                modifier = Modifier.weight(1f)
-            )
-
-            LiquidGlassItem(
-                label = "Perfil",
-                tab = DeepSourceTab.Profile,
-                activeTab = activeTab,
-                onClick = onProfile,
-                modifier = Modifier.weight(1f)
-            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                LiquidGlassItem(labels[0], DeepSourceTab.Projects, activeTab, onProjects,
+                    labelWidths[0].takeIf { singleLine }, Modifier.weight(1f))
+                LiquidGlassItem(labels[1], DeepSourceTab.Register, activeTab, onRegister,
+                    labelWidths[1].takeIf { singleLine }, Modifier.weight(1f))
+                LiquidGlassItem(labels[2], DeepSourceTab.Profile, activeTab, onProfile,
+                    labelWidths[2].takeIf { singleLine }, Modifier.weight(1f))
+            }
         }
     }
 }
@@ -699,6 +705,7 @@ private fun LiquidGlassItem(
     tab: DeepSourceTab,
     activeTab: DeepSourceTab,
     onClick: () -> Unit,
+    labelWidth: Dp?,
     modifier: Modifier = Modifier
 ) {
     val active = tab == activeTab
@@ -734,7 +741,7 @@ private fun LiquidGlassItem(
 
     Column(
         modifier = modifier
-            .height(51.dp)
+            .heightIn(min = 51.dp)
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
@@ -755,6 +762,10 @@ private fun LiquidGlassItem(
             text = label,
             color = tint,
             fontSize = 10.sp,
+            modifier = if (labelWidth != null) Modifier.wrapContentWidth(unbounded = true).width(labelWidth) else Modifier,
+            textAlign = TextAlign.Center,
+            softWrap = labelWidth == null,
+            maxLines = if (labelWidth != null) 1 else Int.MAX_VALUE,
             fontWeight = if (active) {
                 FontWeight.Bold
             } else {

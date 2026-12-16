@@ -3,12 +3,15 @@ package cl.duoc.deepsource.projects;
 import cl.duoc.deepsource.security.Actor;
 import cl.duoc.deepsource.security.BusinessStore;
 import cl.duoc.deepsource.security.Role;
+import com.google.cloud.firestore.DocumentReference;
 import com.google.cloud.firestore.DocumentSnapshot;
 import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.TemporalAdjusters;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -21,6 +24,7 @@ import static cl.duoc.deepsource.security.BusinessStore.*;
 @RestController
 class WorklogController {
     private static final ZoneId BUSINESS_ZONE = ZoneId.of("America/Santiago");
+    private static final int PROFILE_READ_BATCH = 100;
     private final BusinessStore store;
 
     WorklogController(BusinessStore store) { this.store = store; }
@@ -34,11 +38,20 @@ class WorklogController {
             var query = entries.orderBy("date", com.google.cloud.firestore.Query.Direction.DESCENDING);
             if (actor.role() == Role.COLLABORATOR) query = query.whereEqualTo("uid", actor.uid());
             var rows = tx.get(query).get().getDocuments().stream().map(WorklogController::entry).toList();
-            var names = new java.util.HashMap<String, String>();
-            for (var uid : rows.stream().map(Entry::userId).distinct().toList()) {
-                var profile = tx.get(store.profiles().document(uid)).get();
-                var name = profile.exists() ? profile.getString("name") : null;
-                if (name != null && !name.isBlank()) names.put(uid, name);
+            var names = new HashMap<String, String>();
+            var uidsByProfile = new HashMap<DocumentReference, List<String>>();
+            var profileCollection = store.profiles();
+            rows.stream().map(Entry::userId).distinct().forEach(uid ->
+                    uidsByProfile.computeIfAbsent(profileCollection.document(uid), ref -> new ArrayList<>()).add(uid));
+            var profiles = new ArrayList<>(uidsByProfile.keySet());
+            for (int start = 0; start < profiles.size(); start += PROFILE_READ_BATCH) {
+                var refs = profiles.subList(start, Math.min(start + PROFILE_READ_BATCH, profiles.size()));
+                for (var profile : tx.getAll(refs.toArray(DocumentReference[]::new)).get()) {
+                    var name = profile.exists() ? profile.getString("name") : null;
+                    if (name != null && !name.isBlank()) {
+                        for (var uid : uidsByProfile.get(profile.getReference())) names.put(uid, name);
+                    }
+                }
             }
             return new Snapshot(ProjectController.dto(project), rows, names);
         });

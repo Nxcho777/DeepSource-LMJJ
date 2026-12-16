@@ -7,6 +7,9 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import java.util.UUID;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import cl.duoc.deepsource.security.FirebaseIdentity;
 import cl.duoc.deepsource.security.IdentityVerifier;
 import cl.duoc.deepsource.security.Role;
@@ -128,5 +131,67 @@ class TaskCrudTest {
         as("supervisor", get(path + "/auth-task")).andExpect(status().isOk());
         as("supervisor", delete(path + "/auth-task")).andExpect(status().isForbidden());
         as("member", get(path + "/auth-task")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void taskIdentityMustMatchTheAuthorizedProjectForReadsAndWrites() throws Exception {
+        var own = "own-" + UUID.randomUUID();
+        var foreign = "foreign-" + UUID.randomUUID();
+        var other = "other-" + UUID.randomUUID();
+        var otherPath = "/api/v1/projects/" + other + "/tasks";
+        var ownBody = data.replace("ev4-test", own);
+        var foreignBody = data.replace("ev4-test", foreign).replace(parent, other);
+        BusinessStore.await(store.project(other).set(Map.of("archived", false, "isCompleted", false)));
+        as("manager", post(path).contentType(MediaType.APPLICATION_JSON)
+                .content(ownBody.stripTrailing().replace("}", ",\"archived\":true}")))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.archived").value(false));
+        asAdmin(post(otherPath).contentType(MediaType.APPLICATION_JSON).content(foreignBody))
+                .andExpect(status().isCreated());
+
+        as("manager", get("/api/v1/tasks").param("includeArchived", "true"))
+                .andExpect(jsonPath("$[?(@.id == '" + own + "')]").isNotEmpty())
+                .andExpect(jsonPath("$[?(@.id == '" + foreign + "')]").isEmpty());
+        as("manager", get(path + "/" + foreign)).andExpect(status().isNotFound());
+        as("manager", put(path + "/" + foreign).contentType(MediaType.APPLICATION_JSON)
+                .content(foreignBody.replace(other, parent))).andExpect(status().isNotFound());
+        as("manager", delete(path + "/" + foreign)).andExpect(status().isNotFound());
+        as("manager", post(otherPath).contentType(MediaType.APPLICATION_JSON)
+                .content(foreignBody)).andExpect(status().isNotFound());
+        as("manager", put(path + "/" + own).contentType(MediaType.APPLICATION_JSON)
+                .content(ownBody.replace(parent, other))).andExpect(status().isBadRequest());
+        as("manager", put(path + "/" + own).contentType(MediaType.APPLICATION_JSON)
+                .content(ownBody.replace(own, foreign))).andExpect(status().isBadRequest());
+        asAdmin(get(otherPath + "/" + foreign)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.projectId").value(other)).andExpect(jsonPath("$.archived").value(false));
+    }
+
+    @Test
+    void inFlightRequestRechecksMembershipAfterIdentityVerification() throws Exception {
+        var id = "revoked-" + UUID.randomUUID();
+        var taskPath = path + "/" + id;
+        var body = data.replace("ev4-test", id);
+        as("manager", post(path).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated());
+        var verifying = new CountDownLatch(1);
+        var resume = new CountDownLatch(1);
+        when(identity.verify("pending-manager")).thenAnswer(invocation -> {
+            verifying.countDown();
+            if (!resume.await(15, TimeUnit.SECONDS)) throw new IllegalStateException("Test synchronization timed out");
+            return new Actor("manager", Role.PROJECT_MANAGER);
+        });
+        var executor = Executors.newSingleThreadExecutor();
+        try {
+            var update = executor.submit(() -> as("pending-manager", put(taskPath).contentType(MediaType.APPLICATION_JSON)
+                    .content(body.replace("Atlas", "Cambio"))));
+            org.junit.jupiter.api.Assertions.assertTrue(verifying.await(15, TimeUnit.SECONDS));
+            BusinessStore.await(store.membership(parent, "manager").delete());
+            resume.countDown();
+            update.get(15, TimeUnit.SECONDS).andExpect(status().isNotFound());
+            as("manager", get(taskPath)).andExpect(status().isNotFound());
+            asAdmin(get(taskPath)).andExpect(jsonPath("$.name").value("Atlas"));
+        } finally {
+            resume.countDown();
+            executor.shutdownNow();
+        }
     }
 }

@@ -3,7 +3,6 @@ package cl.duoc.deepsource.ui.component
 import cl.duoc.deepsource.ui.theme.DeepSourceColor_26FFFFFF
 import cl.duoc.deepsource.ui.theme.DeepSourceColor_4D42C7B8
 import cl.duoc.deepsource.ui.theme.DeepSourceColor_FF0C1529
-import cl.duoc.deepsource.ui.theme.DeepSourceColor_FF2AAE9E
 import cl.duoc.deepsource.ui.theme.DeepSourceColor_FF42C7B8
 import cl.duoc.deepsource.ui.theme.DeepSourceColor_FFAEB9D0
 import cl.duoc.deepsource.ui.theme.DeepSourceColor_FFF7FAFF
@@ -19,13 +18,13 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -36,11 +35,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import cl.duoc.deepsource.ui.animation.motionDurationMillis
 import cl.duoc.deepsource.ui.viewmodel.TimeReceipt
@@ -64,7 +61,7 @@ fun TimeReceiptDialog(receipt: TimeReceipt, onAccept: () -> Unit) {
         LocalDate.parse(receipt.date).format(DateTimeFormatter.ofPattern("dd MMM yyyy", Locale("es", "CL")))
     }
 
-    Dialog(onDismissRequest = {}, properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)) {
+    ResizingDialog(onDismissRequest = {}, properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)) {
         AnimatedVisibility(
             visibleState = visible,
             enter = fadeIn(tween(duration)) + scaleIn(initialScale = .96f, animationSpec = tween(duration)),
@@ -72,13 +69,13 @@ fun TimeReceiptDialog(receipt: TimeReceipt, onAccept: () -> Unit) {
         ) {
             Surface(
                 modifier = Modifier.fillMaxWidth().widthIn(max = 440.dp),
-                color = DeepSourceColor_FF0C1529.copy(alpha = 0.75f),
+                color = DeepSourceColor_FF0C1529.copy(alpha = DialogGlassOpacity),
                 contentColor = receiptText,
                 shape = RoundedCornerShape(24.dp),
                 border = BorderStroke(1.dp, DeepSourceColor_4D42C7B8),
                 shadowElevation = 8.dp
             ) {
-                Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Text("REGISTRO EXITOSO", color = receiptTeal, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Text("¡Horas registradas!", color = receiptText, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
                     HorizontalDivider(color = DeepSourceColor_26FFFFFF)
@@ -87,7 +84,9 @@ fun TimeReceiptDialog(receipt: TimeReceipt, onAccept: () -> Unit) {
                     ReceiptRow("Fecha", dateLabel)
                     ReceiptRow("Duración", receipt.durationLabel)
                     HorizontalDivider(color = DeepSourceColor_26FFFFFF)
-                    Button(
+                    DialogPrimaryButton(
+                        text = "Aceptar",
+                        fontWeight = FontWeight.Bold,
                         onClick = {
                             if (!closing) {
                                 closing = true
@@ -96,9 +95,8 @@ fun TimeReceiptDialog(receipt: TimeReceipt, onAccept: () -> Unit) {
                         },
                         enabled = !closing,
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = DeepSourceColor_FF2AAE9E, contentColor = Color.White)
-                    ) { Text("Aceptar", fontWeight = FontWeight.Bold) }
+                        shape = RoundedCornerShape(14.dp)
+                    )
                 }
             }
         }
@@ -108,7 +106,7 @@ fun TimeReceiptDialog(receipt: TimeReceipt, onAccept: () -> Unit) {
 @Composable
 private fun ReceiptRow(label: String, value: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, color = receiptMuted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+        Text(label, color = receiptMuted, fontSize = 12.sp, modifier = Modifier.weight(1f).padding(end = 8.dp))
         Text(value, color = receiptText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(2f))
     }
 }

@@ -51,7 +51,11 @@ public class ApiSecurity {
 
     static final class FirebaseFilter extends OncePerRequestFilter {
         private static final org.slf4j.Logger AUDIT = LoggerFactory.getLogger("deepsource.security.audit");
-        private final RequestQuota quota = new RequestQuota(16384, System::nanoTime);
+        private static final long MAX_DECLARED_BODY_BYTES = 4L * 1024 * 1024;
+        private static final int REJECTION_LOGS_PER_STATUS = 12;
+        private final RequestQuota addresses = new RequestQuota(16384, System::nanoTime);
+        private final RequestQuota users = new RequestQuota(16384, System::nanoTime);
+        private final RequestQuota rejectionLogs = new RequestQuota(5, System::nanoTime);
         private final IdentityVerifier verifier;
         private final AppAttestation attestation;
         private final int addressLimit;
@@ -70,7 +74,7 @@ public class ApiSecurity {
         @Override
         protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
                 throws ServletException, IOException {
-            if (!quota.allow("address:" + request.getRemoteAddr(), addressLimit)) {
+            if (!addresses.allow(request.getRemoteAddr(), addressLimit)) {
                 throttled(response);
                 return;
             }
@@ -79,18 +83,26 @@ public class ApiSecurity {
             boolean read = request.getMethod().equals("GET") || request.getMethod().equals("HEAD");
             boolean failed = false;
             try {
-                String header = request.getHeader("Authorization");
-                if (header == null || !header.startsWith("Bearer ") || header.length() <= 7 || header.length() > 8192) {
+                var headers = request.getHeaders("Authorization");
+                String header = headers.hasMoreElements() ? headers.nextElement() : "";
+                if (headers.hasMoreElements() || !header.startsWith("Bearer ") || header.length() <= 7 || header.length() > 8192) {
                     response.setStatus(401);
+                    return;
+                }
+                if (request.getContentLengthLong() > MAX_DECLARED_BODY_BYTES) {
+                    response.setStatus(413);
                     return;
                 }
                 try {
                     actor = verifier.verify(header.substring(7));
+                } catch (IdentityVerifier.IdentityUnavailable exception) {
+                    response.setStatus(503);
+                    return;
                 } catch (IdentityVerifier.InvalidIdentity exception) {
                     response.setStatus(exception.authenticated() ? 403 : 401);
                     return;
                 }
-                if (!quota.allow((read ? "read:" : "write:") + actor.uid(), read ? readLimit : writeLimit)) {
+                if (!users.allow((read ? "read:" : "write:") + actor.uid(), read ? readLimit : writeLimit)) {
                     throttled(response);
                     return;
                 }
@@ -108,7 +120,11 @@ public class ApiSecurity {
                 throw error;
             } finally {
                 int status = failed ? 500 : response.getStatus();
-                if (!read || status >= 400 || (check != null && check != AppAttestation.Result.LOCAL)) {
+                if (status == 429 || (actor == null && status >= 400 && !failed)) {
+                    if (rejectionLogs.allow(Integer.toString(status), REJECTION_LOGS_PER_STATUS)) {
+                        AUDIT.info("stage=request_rejected status={}", status);
+                    }
+                } else if (!read || status >= 400 || (check != null && check != AppAttestation.Result.LOCAL)) {
                     audit(request, actor, check, status);
                 }
             }

@@ -12,7 +12,9 @@ gradle.projectsEvaluated {
                 def inventory = [:]
                 configurationsToScan.each { name ->
                     def configuration = target.configurations.findByName(name)
-                    if (configuration == null) return
+                    if (configuration == null) {
+                        throw new GradleException("Missing runtime configuration: ${target.path} ${name}")
+                    }
                     def resolution = configuration.incoming.resolutionResult
                     def components = resolution.allComponents.collect { it.id }
                     def unresolved = resolution.allDependencies

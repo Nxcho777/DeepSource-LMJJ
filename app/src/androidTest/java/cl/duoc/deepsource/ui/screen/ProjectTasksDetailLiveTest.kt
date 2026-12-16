@@ -99,7 +99,7 @@ class ProjectTasksDetailLiveTest {
             compose.onNodeWithText("Registradas", substring = false).assertExists()
             clickTab("Tareas")
             waitForText("Aún no hay tareas en este proyecto.")
-            compose.onNodeWithText("+ Crear nueva tarea").performScrollTo().performClick()
+            compose.onNodeWithText("Crear tarea").performScrollTo().performClick()
             field("Nombre de la tarea").performTextInput(taskName)
             field("Descripción").performTextInput(description)
             field("Horas estimadas").performTextReplacement("2")
@@ -150,7 +150,7 @@ class ProjectTasksDetailLiveTest {
             compose.onNodeWithText("Tiempo pendiente").assertExists()
             clickTab("Tareas")
             waitForText("Aún no hay tareas en este proyecto.")
-            compose.onNodeWithText("+ Crear nueva tarea").performScrollTo().performClick()
+            compose.onNodeWithText("Crear tarea").performScrollTo().performClick()
             field("Nombre de la tarea").performTextInput(readOnlyTask)
             compose.onNodeWithText("Crear tarea", substring = false).performScrollTo().performClick()
             compose.waitUntilDoesNotExist(hasText("Crear tarea"), 10_000)
@@ -163,7 +163,7 @@ class ProjectTasksDetailLiveTest {
                 openProject(name)
                 clickTab("Tareas")
                 waitForText(readOnlyTask)
-                compose.onNodeWithText("+ Crear nueva tarea").assertDoesNotExist()
+                compose.onNodeWithText("Crear tarea").assertDoesNotExist()
                 compose.onNodeWithText("Editar", substring = false).assertDoesNotExist()
                 compose.onNodeWithText("Eliminar", substring = false).assertDoesNotExist()
                 val api = NetworkClients.tasks(auth, account.id)
@@ -212,7 +212,7 @@ class ProjectTasksDetailLiveTest {
         compose.onNodeWithText("Proyectos", substring = false).performClick()
     }
 
-    private fun clickTab(name: String) = compose.onNodeWithText(name, substring = false).performScrollTo().performClick()
+    private fun clickTab(name: String) = compose.onNode(hasText(name) and isSelectable()).performScrollTo().performClick()
     private fun field(label: String) = compose.onNode(hasSetTextAction() and hasText(label)).performScrollTo()
     private fun waitForText(name: String) = compose.waitUntilAtLeastOneExists(hasText(name), 15_000)
     private fun checkTabLabels() {

@@ -26,7 +26,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -296,56 +296,57 @@ fun SplashScreen(
             )
         }
 
-        // LOGOTIPO CENTRAL
-        Column(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .offset(y = (-5).dp)
-                .alpha(logoAlpha.value)
-                .scale(logoScale.value),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(22.dp)
-        ) {
-
-            Image(
-                painter = painterResource(
-                    id = R.drawable.ic_splash_logo
-                ),
-                contentDescription = "Logo DeepSource",
-                modifier = Modifier.size(64.dp),
-                contentScale = ContentScale.Fit
-            )
-
-            Image(
-                painter = painterResource(
-                    id = R.drawable.ic_splash_text
-                ),
-                contentDescription = "DeepSource",
+        Box(Modifier.matchParentSize().safeDrawingPadding()) {
+            // LOGOTIPO CENTRAL
+            Column(
                 modifier = Modifier
-                    .width(112.dp)
-                    .height(55.dp),
-                contentScale = ContentScale.Fit
-            )
-        }
+                    .align(Alignment.Center)
+                    .offset(y = (-5).dp)
+                    .alpha(logoAlpha.value)
+                    .scale(logoScale.value),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(22.dp)
+            ) {
 
-        // INDICADOR DE CARGA INFERIOR
-        Canvas(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 28.dp)
-                .size(18.dp)
-        ) {
-            drawArc(
-                color = SplashTeal,
-                startAngle = loadingRotation,
-                sweepAngle = 75f,
-                useCenter = false,
-                style = Stroke(
-                    width = 2.dp.toPx(),
-                    cap = StrokeCap.Round
+                Image(
+                    painter = painterResource(
+                        id = R.drawable.ic_splash_logo
+                    ),
+                    contentDescription = "Logo DeepSource",
+                    modifier = Modifier.size(64.dp),
+                    contentScale = ContentScale.Fit
                 )
-            )
+
+                Image(
+                    painter = painterResource(
+                        id = R.drawable.ic_splash_text
+                    ),
+                    contentDescription = "DeepSource",
+                    modifier = Modifier
+                        .width(112.dp)
+                        .height(55.dp),
+                    contentScale = ContentScale.Fit
+                )
+            }
+
+            // INDICADOR DE CARGA INFERIOR
+            Canvas(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 28.dp)
+                    .size(18.dp)
+            ) {
+                drawArc(
+                    color = SplashTeal,
+                    startAngle = loadingRotation,
+                    sweepAngle = 75f,
+                    useCenter = false,
+                    style = Stroke(
+                        width = 2.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                )
+            }
         }
     }
 }

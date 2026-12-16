@@ -89,6 +89,57 @@ class ProjectCrudTest {
     }
 
     @Test
+    void rejectsNoncanonicalProfileIdentityWithoutChangingTheExistingProfile() throws Exception {
+        when(identity.verify("profile-owner")).thenReturn(new Actor("scope-member", Role.COLLABORATOR));
+        when(identity.verify("alternate-identity")).thenReturn(new Actor("scope-member/", Role.COLLABORATOR));
+        var profile = "/api/v1/accounts/me/profile";
+        as("profile-owner", put(profile).contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"Original\"}"))
+                .andExpect(status().isOk());
+        as("alternate-identity", get("/api/v1/accounts/me")).andExpect(status().isBadRequest());
+        as("alternate-identity", put(profile).contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"Alterado\"}"))
+                .andExpect(status().isBadRequest());
+        as("profile-owner", get("/api/v1/accounts/me")).andExpect(jsonPath("$.name").value("Original"));
+    }
+
+    @Test
+    void rejectsNoncanonicalMembershipIdentityWithoutChangingProjectScope() throws Exception {
+        when(identity.verify("alternate-identity")).thenReturn(new Actor("member/", Role.COLLABORATOR));
+        var id = "membership-scope";
+        var project = PATH + "/" + id;
+        asAdmin(post(PATH).contentType(MediaType.APPLICATION_JSON).content(DATA.replace("ev4-test", id)))
+                .andExpect(status().isCreated());
+        asAdmin(put(project + "/assignments/member").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"assigned\":true}")).andExpect(status().isNoContent());
+        as("member", get(project)).andExpect(status().isOk());
+        as("alternate-identity", get(project)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void worklogKeepsOriginalUidsForProfilesWithTheSameFinalSegment() throws Exception {
+        var id = "participant-uids";
+        var nestedUid = "partners/acme/member";
+        when(identity.verify("nested")).thenReturn(new Actor(nestedUid, Role.ADMIN));
+        when(identity.verify("flat")).thenReturn(new Actor("member", Role.ADMIN));
+        asAdmin(post(PATH).contentType(MediaType.APPLICATION_JSON).content(DATA.replace("ev4-test", id)))
+                .andExpect(status().isCreated());
+        var today = java.time.LocalDate.now(java.time.ZoneId.of("America/Santiago"));
+        var monday = today.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY));
+        var entry = """
+                {"taskId":"general-%s","minutes":1,"date":"%s","note":"participant"}
+                """.formatted(id, monday);
+        for (var token : java.util.List.of("nested", "flat")) {
+            as(token, put("/api/v1/accounts/me/profile").contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"name\":\"" + token + "\"}")).andExpect(status().isOk());
+            as(token, put(PATH + "/" + id + "/entries/" + token).contentType(MediaType.APPLICATION_JSON).content(entry))
+                    .andExpect(status().isOk());
+        }
+        asAdmin(get(PATH + "/" + id + "/worklog")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.entries.length()").value(2))
+                .andExpect(jsonPath("$.participants['partners/acme/member']").value("nested"))
+                .andExpect(jsonPath("$.participants.member").value("flat"));
+    }
+
+    @Test
     void directoryAndAdministrativeOperationsRequireAdmin() throws Exception {
         var directoryAccount = new FirebaseIdentity.DirectoryAccount("member", "Member", "member@example.test",
                 Role.COLLABORATOR, true, false);
@@ -167,7 +218,13 @@ class ProjectCrudTest {
         }
         as("supervisor", get(PATH + "/" + id + "/worklog")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.project.registeredMinutes").value(120))
-                .andExpect(jsonPath("$.entries.length()").value(1));
+                .andExpect(jsonPath("$.entries.length()").value(1))
+                .andExpect(jsonPath("$.participants.member").doesNotExist());
+        as("member", put("/api/v1/accounts/me/profile").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Participante de prueba\"}")).andExpect(status().isOk());
+        as("supervisor", get(PATH + "/" + id + "/worklog")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.entries.length()").value(1))
+                .andExpect(jsonPath("$.participants.member").value("Participante de prueba"));
         as("manager", put(PATH + "/" + id).contentType(MediaType.APPLICATION_JSON).content(project.replace("false", "true")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.isCompleted").value(true));
         asAdmin(put(PATH + "/" + id + "/assignments/member")

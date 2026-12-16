@@ -92,7 +92,7 @@ class ProjectInitialTasksLiveTest {
             val defaultName = "Proyecto predeterminado $suffix"
             openForm(defaultName)
             compose.onNodeWithText("Si no añades tareas", substring = true).performScrollTo().assertIsDisplayed()
-            click("Crear proyecto")
+            submitProject()
             compose.waitUntilDoesNotExist(isDialog(), 15_000)
             assertEquals(listOf("Trabajo general" to 2400), remoteTasks(projects, tasks, defaultName))
 
@@ -119,12 +119,12 @@ class ProjectInitialTasksLiveTest {
             compose.onNodeWithText("Total estimado de tareas · 5 h").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Implementación").performScrollTo().assertIsDisplayed()
             screenshot()
-            click("Crear proyecto")
+            submitProject()
             compose.waitUntilAtLeastOneExists(hasText("Sin conexión al catálogo", substring = true), 15_000)
             field("Nombre del proyecto").assertTextContains(multi)
             compose.onNodeWithText("Diseño").assertExists()
             compose.onNodeWithText("Implementación").assertExists()
-            click("Crear proyecto")
+            submitProject()
             compose.waitUntilDoesNotExist(isDialog(), 15_000)
             val attempts = requests.filter { it.project.name == multi }
             assertEquals(2, attempts.size)
@@ -138,7 +138,7 @@ class ProjectInitialTasksLiveTest {
     }
 
     private fun openForm(name: String) {
-        click("Crear")
+        compose.onNodeWithTag("create-project").performScrollTo().performClick()
         field("Nombre del proyecto").performTextInput(name)
         field("Cliente o empresa").performTextInput("Cliente QA")
         field("Descripción").performTextInput("Proyecto para verificar tareas iniciales")
@@ -157,6 +157,10 @@ class ProjectInitialTasksLiveTest {
         val scope = hasAnyAncestor(hasTestTag("task-editor"))
         return compose.onNode(matcher and if (editor) scope else !scope).performScrollTo()
     }
+
+    private fun submitProject() =
+        compose.onNode(hasText("Crear proyecto") and hasClickAction() and hasAnyAncestor(isDialog()))
+            .performScrollTo().performClick()
 
     private fun click(text: String) =
         compose.onNode(hasText(text, substring = false) and hasClickAction()).performScrollTo().performClick()

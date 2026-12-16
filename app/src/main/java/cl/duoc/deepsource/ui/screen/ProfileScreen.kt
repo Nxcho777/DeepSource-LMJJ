@@ -41,15 +41,16 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -57,11 +58,17 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.AlertDialog
+import cl.duoc.deepsource.ui.component.DeepSourceAlertDialog
+import cl.duoc.deepsource.ui.component.DialogGlassOpacity
+import cl.duoc.deepsource.ui.component.DialogPrimaryButton
+import cl.duoc.deepsource.ui.component.DialogTextButton
+import cl.duoc.deepsource.ui.component.OutlineAction
+import cl.duoc.deepsource.ui.component.OutlineActionButton
+import cl.duoc.deepsource.ui.theme.DeepSourceTextMuted
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
@@ -84,10 +91,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cl.duoc.deepsource.R
@@ -208,10 +217,10 @@ internal fun ProfileScreen(
         Unit
     }
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Column(Modifier.fillMaxSize()) {
             ProfileHeader()
             Column(
-                modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(profileScroll).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 132.dp),
+                modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(profileScroll).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Column(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 900.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -238,7 +247,7 @@ internal fun ProfileScreen(
     }
     administration?.let { AdminManagementDialog(it) }
     if (editing && currentUser != null) {
-        AlertDialog(
+        DeepSourceAlertDialog(
             onDismissRequest = { if (!savingProfile) editing = false },
             title = { Text("Editar perfil") },
             text = {
@@ -250,41 +259,42 @@ internal fun ProfileScreen(
                 }
             },
             confirmButton = {
-                TextButton(enabled = !savingProfile, onClick = {
+                DialogPrimaryButton("Guardar nombre", enabled = !savingProfile, onClick = {
                     savingProfile = true
                     viewModel.saveProfileName(profileName) { error ->
                         savingProfile = false
                         profileError = error
                         if (error == null) editing = false
                     }
-                }) { Text("Guardar nombre") }
+                })
             },
-            dismissButton = { TextButton(enabled = !savingProfile, onClick = { editing = false }) { Text("Cancelar") } }
+            dismissButton = { DialogTextButton("Cancelar", enabled = !savingProfile,
+                onClick = { editing = false }, textColor = DeepSourceTextMuted) }
         )
     }
     if (privacy) {
-        AlertDialog(
+        DeepSourceAlertDialog(
             onDismissRequest = { privacy = false },
             title = { Text("Privacidad") },
             text = { Text("Tu identidad se administra con Firebase Authentication. Las horas quedan separadas por cuenta. Los registros nuevos se sincronizan con los servicios cuando hay conexión.") },
-            confirmButton = { TextButton(onClick = { privacy = false }) { Text("Cerrar") } }
+            confirmButton = { DialogTextButton("Cerrar", onClick = { privacy = false }) }
         )
     }
     if (showLogoutConfirmation) {
-        AlertDialog(
+        DeepSourceAlertDialog(
             onDismissRequest = { showLogoutConfirmation = false },
             title = { Text("Cerrar sesión") },
             text = { Text("¿Quieres cerrar tu sesión y volver a la pantalla de inicio de sesión?") },
             confirmButton = {
-                TextButton(onClick = {
+                DialogTextButton("Cerrar sesión", textColor = ProfileTeal, onClick = {
                     showLogoutConfirmation = false
                     onLogout()
-                }) { Text("Cerrar sesión", color = ProfileTeal) }
+                })
             },
             dismissButton = {
-                TextButton(onClick = { showLogoutConfirmation = false }) { Text("Cancelar") }
+                DialogTextButton("Cancelar", onClick = { showLogoutConfirmation = false }, textColor = DeepSourceTextMuted)
             },
-            containerColor = DeepSourceColor_FF142338.copy(alpha = 0.75f),
+            containerColor = DeepSourceColor_FF142338.copy(alpha = DialogGlassOpacity),
             titleContentColor = ProfileText,
             textContentColor = ProfileMuted
         )
@@ -297,7 +307,7 @@ private fun LogoutOption(onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .heightIn(min = 52.dp)
             .clip(shape)
             .background(DeepSourceColor_90142035)
             .border(1.dp, ProfileBorder, shape)
@@ -350,28 +360,54 @@ private fun ProfileHeader() {
 @Composable
 private fun ProfileIdentity(user: User?, onEdit: () -> Unit) {
     val shape = RoundedCornerShape(20.dp)
-    Row(
-        modifier = Modifier.fillMaxWidth().height(90.dp).clip(shape).background(DeepSourceColor_90142035).border(1.dp, DeepSourceColor_3DFFFFFF, shape).padding(14.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically
+    val editLabel = "Editar perfil"
+    val roleLabel = user?.role?.label.orEmpty()
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val roleStyle = LocalTextStyle.current.copy(fontSize = 10.sp)
+    val editStyle = MaterialTheme.typography.labelLarge.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold)
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 90.dp).clip(shape).background(DeepSourceColor_90142035).border(1.dp, DeepSourceColor_3DFFFFFF, shape).padding(14.dp),
+        contentAlignment = Alignment.CenterStart
     ) {
-        Box(Modifier.size(54.dp).background(DeepSourceColor_2442C7B8, CircleShape).border(1.dp, DeepSourceColor_6642C7B8, CircleShape), contentAlignment = Alignment.Center) {
-            Text(profileInitials(user?.name), color = ProfileTeal, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        val roleWidth = with(density) { textMeasurer.measure(roleLabel, style = roleStyle).size.width.toDp() }
+        val editWidth = with(density) { textMeasurer.measure(editLabel, style = editStyle).size.width.toDp() }
+        val fitsInRow = maxWidth >= 54.dp + 24.dp + roleWidth + maxOf(ButtonDefaults.MinWidth, editWidth + 22.dp)
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.size(54.dp).background(DeepSourceColor_2442C7B8, CircleShape).border(1.dp, DeepSourceColor_6642C7B8, CircleShape), contentAlignment = Alignment.Center) {
+                    Text(profileInitials(user?.name), color = ProfileTeal, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(user?.name.orEmpty(), color = ProfileText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(user?.email.orEmpty(), color = ProfileMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (user != null) Text(roleLabel, color = ProfileTeal, style = roleStyle)
+                }
+                if (fitsInRow) ProfileEditButton(editLabel, user != null, onEdit)
+            }
+            if (!fitsInRow) ProfileEditButton(editLabel, user != null, onEdit, Modifier.align(Alignment.End))
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(user?.name.orEmpty(), color = ProfileText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            Text(user?.email.orEmpty(), color = ProfileMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            user?.let { Text(it.role.label, color = ProfileTeal, fontSize = 10.sp, maxLines = 1) }
-        }
-        Button(
-            onClick = onEdit,
-            enabled = user != null,
-            modifier = Modifier.height(32.dp),
-            shape = RoundedCornerShape(14.dp),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 11.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = ProfileAction, contentColor = Color.White)
-        ) { Text("Editar perfil", fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
     }
+}
+
+@Composable
+private fun ProfileEditButton(label: String, enabled: Boolean, onEdit: () -> Unit, modifier: Modifier = Modifier) {
+    OutlineActionButton(
+        text = label,
+        onClick = onEdit,
+        enabled = enabled,
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 11.dp),
+        action = OutlineAction.Edit,
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Bold
+    )
 }
 
 @Composable
@@ -432,19 +468,19 @@ private fun ProfileOption(
     onCheckedChange: (Boolean) -> Unit = {}
 ) {
     Row(
-        Modifier.fillMaxWidth().height(52.dp).clickable(onClick = onClick).padding(horizontal = 12.dp),
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(onClick = onClick).padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(34.dp).background(DeepSourceColor_2442C7B8, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) { OptionGlyph(icon) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, color = ProfileText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            Text(subtitle, color = ProfileMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, color = ProfileText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, color = ProfileMuted, fontSize = 10.sp)
         }
         when (end) {
             OptionEnd.Chevron -> ChevronGlyph()
             OptionEnd.Toggle -> ToggleVisual(toggleChecked, onCheckedChange)
-            is OptionEnd.Badge -> Box(Modifier.height(24.dp).clip(CircleShape).background(DeepSourceColor_2442C7B8).border(1.dp, DeepSourceColor_4D42C7B8, CircleShape).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+            is OptionEnd.Badge -> Box(Modifier.heightIn(min = 24.dp).clip(CircleShape).background(DeepSourceColor_2442C7B8).border(1.dp, DeepSourceColor_4D42C7B8, CircleShape).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
                 Text(end.count.toString(), color = ProfileTeal, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
         }
@@ -455,13 +491,14 @@ private fun ProfileOption(
 private fun CompletedProjectCard(project: Project) {
     val shape = RoundedCornerShape(16.dp)
     Row(
-        Modifier.fillMaxWidth().height(56.dp).clip(shape).background(DeepSourceColor_90142035).border(1.dp, ProfileBorder, shape).padding(horizontal = 12.dp),
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(shape).background(DeepSourceColor_90142035).border(1.dp, ProfileBorder, shape).padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         CompletionIndicator()
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(project.name, color = ProfileText, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+            Text(project.name, color = ProfileText, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("${project.client} · ${project.description}", color = ProfileMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Row(Modifier.clip(CircleShape).background(Color(ProjectStatus.Finished.color).copy(alpha = .16f)).padding(horizontal = 9.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -1,7 +1,6 @@
 package cl.duoc.deepsource.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -28,6 +27,7 @@ import cl.duoc.deepsource.data.firebase.FirebasePlatform
 import cl.duoc.deepsource.navigation.AppDestination
 import cl.duoc.deepsource.navigation.DeepSourceAuthenticatedContent
 import cl.duoc.deepsource.ui.components.DeepSourceAnimatedBackground
+import cl.duoc.deepsource.ui.component.DialogBackdropHost
 import cl.duoc.deepsource.ui.screen.LoginScreen
 import cl.duoc.deepsource.ui.screen.SplashScreen
 import cl.duoc.deepsource.ui.viewmodel.LoginViewModel
@@ -91,7 +91,7 @@ internal fun DeepSourceContent(
     }
 
     val verified = session as? Session.Verified
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    DialogBackdropHost(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         if (loggingOut) {
             Text("Cerrando sesión…", color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.align(Alignment.Center))
         } else if (splash || session == Session.Loading) {

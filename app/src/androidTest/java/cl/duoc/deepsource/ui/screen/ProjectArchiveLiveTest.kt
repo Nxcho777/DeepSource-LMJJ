@@ -76,7 +76,7 @@ class ProjectArchiveLiveTest {
             filter("Archivados", archivedCount + 2).performClick().assertIsSelected()
             filter("Activos", activeCount - 1).assertIsDisplayed()
             filter("Completados", completedCount - 1).assertIsDisplayed()
-            action("Crear").assertIsDisplayed().assertIsEnabled()
+            action("Crear proyecto").assertIsDisplayed().assertIsEnabled()
             if (restart) screenshot("filtros-320dp")
 
             projectCard(zero.name).performSemanticsAction(SemanticsActions.OnClick)
@@ -102,7 +102,7 @@ class ProjectArchiveLiveTest {
             compose.onNodeWithText("Archivado", substring = false).assertExists()
             action("Tareas").performScrollTo().performClick()
             waitForText("Trabajo general")
-            compose.onNodeWithText("+ Crear nueva tarea").assertDoesNotExist()
+            compose.onNodeWithText("Crear tarea").assertDoesNotExist()
             closeDetail()
 
             filter("Activos", activeCount - 1).performClick()

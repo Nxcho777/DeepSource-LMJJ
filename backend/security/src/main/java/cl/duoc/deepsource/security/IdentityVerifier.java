@@ -1,7 +1,9 @@
 package cl.duoc.deepsource.security;
 
 public interface IdentityVerifier {
-    Actor verify(String token) throws InvalidIdentity;
+    Actor verify(String token) throws InvalidIdentity, IdentityUnavailable;
+
+    class IdentityUnavailable extends Exception {}
 
     class InvalidIdentity extends Exception {
         private final boolean authenticated;

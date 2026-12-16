@@ -23,39 +23,109 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
+import cl.duoc.deepsource.ui.component.ConfirmDeleteButton
+import cl.duoc.deepsource.ui.component.DeepSourceAlertDialog
+import cl.duoc.deepsource.ui.component.DialogActions
+import cl.duoc.deepsource.ui.component.DialogGlassOpacity
+import cl.duoc.deepsource.ui.component.DialogPrimaryButton
+import cl.duoc.deepsource.ui.component.DialogTextButton
+import cl.duoc.deepsource.ui.component.ResizingDialog
 import cl.duoc.deepsource.domain.model.ProjectTask
 import cl.duoc.deepsource.domain.model.toTimeLabel
 import cl.duoc.deepsource.ui.theme.DeepSourceColor_26FFFFFF
 import cl.duoc.deepsource.ui.theme.DeepSourceColor_90142035
 import cl.duoc.deepsource.ui.theme.DeepSourceColor_FF080D1C
-import cl.duoc.deepsource.ui.theme.DeepSourceColor_FF2AAE9E
 import cl.duoc.deepsource.ui.theme.DeepSourceColor_FF42C7B8
 import cl.duoc.deepsource.ui.theme.DeepSourceColor_FFAEB9D0
 import cl.duoc.deepsource.ui.theme.DeepSourceColor_FFE43939
 import cl.duoc.deepsource.ui.theme.DeepSourceColor_FFF7FAFF
+import cl.duoc.deepsource.ui.theme.DeepSourceTextMuted
 import cl.duoc.deepsource.ui.viewmodel.CreateProjectUiState
 
 @Composable
-internal fun TaskCatalogCard(task: ProjectTask, onSelect: (() -> Unit)? = null) {
+internal fun TaskCatalogCard(
+    task: ProjectTask,
+    actions: (@Composable () -> Unit)? = null,
+    onSelect: (() -> Unit)? = null
+) {
     val shape = RoundedCornerShape(14.dp)
-    Row(
+    val compact = actions != null
+
+    Column(
         modifier = Modifier.fillMaxWidth().clip(shape)
             .background(DeepSourceColor_90142035.copy(alpha = 0.70f))
             .border(1.dp, DeepSourceColor_26FFFFFF, shape)
-            .then(if (onSelect != null) Modifier.clickable(onClick = onSelect) else Modifier)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(task.name, color = DeepSourceColor_FFF7FAFF, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            if (task.description.isNotBlank()) {
-                Text(task.description, color = DeepSourceColor_FFAEB9D0, fontSize = 11.sp,
-                    maxLines = if (onSelect != null) 2 else Int.MAX_VALUE)
+        Row(
+            Modifier.fillMaxWidth()
+                .then(
+                    if (onSelect != null)
+                        Modifier.heightIn(min = 48.dp).clickable(onClick = onSelect)
+                    else Modifier
+                )
+                .padding(
+                    horizontal = if (compact) 12.dp else 14.dp,
+                    vertical = if (compact) 8.dp else 12.dp
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column(
+                Modifier.weight(1f)
+                    .then(
+                        if (compact) Modifier.alignByBaseline()
+                        else Modifier
+                    ),
+                verticalArrangement = Arrangement.spacedBy(
+                    if (compact) 2.dp else 3.dp
+                )
+            ) {
+                Text(
+                    task.name,
+                    color = DeepSourceColor_FFF7FAFF,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium
+                )
+
+                if (task.description.isNotBlank()) {
+                    Text(
+                        task.description,
+                        color = DeepSourceColor_FFAEB9D0,
+                        fontSize = 11.sp,
+                        maxLines = if (onSelect != null) 2 else Int.MAX_VALUE
+                    )
+                }
+            }
+
+            Text(
+                task.estimatedMinutes.toTimeLabel(),
+                color = DeepSourceColor_FFAEB9D0,
+                fontSize = 12.sp,
+                modifier = if (compact) Modifier.alignByBaseline()
+                    else Modifier
+            )
+        }
+
+        if (actions != null) {
+            Box(
+                Modifier.fillMaxWidth()
+                    .padding(horizontal = 12.dp)
+                    .height(1.dp)
+                    .background(DeepSourceColor_26FFFFFF)
+            )
+
+            Box(
+                Modifier.fillMaxWidth()
+                    .padding(
+                        start = 12.dp,
+                        end = 12.dp,
+                        top = 2.dp,
+                        bottom = 6.dp
+                    )
+            ) {
+                actions()
             }
         }
-        Text(task.estimatedMinutes.toTimeLabel(), color = DeepSourceColor_FFAEB9D0, fontSize = 12.sp)
     }
 }
 
@@ -82,11 +152,11 @@ internal fun TaskEditorDialog(
     val nameError = state.fields?.name
     val descriptionError = state.fields?.description
     val hoursError = state.fields?.hours
-    Dialog(onDismissRequest = { if (!state.isSaving) onDismiss() }) {
+    ResizingDialog(onDismissRequest = { if (!state.isSaving) onDismiss() }) {
         val focus = LocalFocusManager.current
         Column(
-            Modifier.testTag("task-editor").fillMaxWidth().clip(shape).background(DeepSourceColor_FF080D1C.copy(alpha = 0.52f))
-                .border(1.dp, DeepSourceColor_26FFFFFF, shape).padding(18.dp).verticalScroll(rememberScrollState()),
+            Modifier.testTag("task-editor").fillMaxWidth().clip(shape).background(DeepSourceColor_FF080D1C.copy(alpha = DialogGlassOpacity))
+                .border(1.dp, DeepSourceColor_26FFFFFF, shape).verticalScroll(rememberScrollState()).padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(if (existing == null) "Nueva tarea" else "Editar tarea", color = DeepSourceColor_FFF7FAFF,
@@ -103,19 +173,19 @@ internal fun TaskEditorDialog(
                 modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 shape = fieldShape, colors = colors)
             state.error?.let { Text(it, color = DeepSourceColor_FFE43939, fontSize = 12.sp) }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                TextButton(onClick = onDismiss, enabled = !state.isSaving, modifier = Modifier.weight(1f)) {
-                    Text("Cancelar", color = DeepSourceColor_FFAEB9D0)
-                }
-                Button(onClick = {
-                    focus.clearFocus()
-                    onSave(name, description, hours)
-                }, enabled = !state.isSaving,
-                    modifier = Modifier.weight(1.4f).heightIn(min = 46.dp), shape = fieldShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = DeepSourceColor_FF2AAE9E)) {
-                    Text(if (state.isSaving) "Guardando..." else if (existing == null) createLabel else "Guardar cambios",
-                        color = DeepSourceColor_FFF7FAFF, fontWeight = FontWeight.SemiBold)
-                }
+            DialogActions {
+                DialogTextButton("Cancelar", onClick = onDismiss, enabled = !state.isSaving,
+                    textColor = DeepSourceTextMuted)
+                DialogPrimaryButton(
+                    text = if (state.isSaving) "Guardando..." else if (existing == null) createLabel else "Guardar cambios",
+                    onClick = {
+                        focus.clearFocus()
+                        onSave(name, description, hours)
+                    },
+                    enabled = !state.isSaving,
+                    shape = fieldShape,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
     }
@@ -129,7 +199,7 @@ internal fun TaskRemovalDialog(
     busy: Boolean = false,
     error: String? = null
 ) {
-    AlertDialog(
+    DeepSourceAlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text("Eliminar tarea") },
         text = {
@@ -139,10 +209,9 @@ internal fun TaskRemovalDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onConfirm, enabled = !busy, modifier = Modifier.testTag("confirm-remove-task")) {
-                Text(if (busy) "Eliminando..." else "Eliminar")
-            }
+            ConfirmDeleteButton(if (busy) "Eliminando..." else "Eliminar", onClick = onConfirm,
+                enabled = !busy, modifier = Modifier.testTag("confirm-remove-task"))
         },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancelar") } }
+        dismissButton = { DialogTextButton("Cancelar", onClick = onDismiss, enabled = !busy, textColor = DeepSourceTextMuted) }
     )
 }

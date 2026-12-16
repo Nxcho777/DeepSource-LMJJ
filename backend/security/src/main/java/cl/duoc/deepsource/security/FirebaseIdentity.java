@@ -2,8 +2,10 @@ package cl.duoc.deepsource.security;
 
 import com.google.auth.oauth2.AccessToken;
 import com.google.auth.oauth2.GoogleCredentials;
+import com.google.firebase.ErrorCode;
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.FirebaseOptions;
+import com.google.firebase.auth.AuthErrorCode;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseAuthException;
 import com.google.firebase.auth.FirebaseToken;
@@ -15,11 +17,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Component
 public class FirebaseIdentity implements IdentityVerifier {
+    private static final Pattern COMPACT_TOKEN = Pattern.compile("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]*");
     private final String projectId;
     private final String emulatorHost;
     private FirebaseApp app;
@@ -49,10 +53,13 @@ public class FirebaseIdentity implements IdentityVerifier {
         }
     }
 
-    private FirebaseAuth auth() { return FirebaseAuth.getInstance(app()); }
+    FirebaseAuth auth() { return FirebaseAuth.getInstance(app()); }
 
     @Override
-    public Actor verify(String token) throws InvalidIdentity {
+    public Actor verify(String token) throws InvalidIdentity, IdentityUnavailable {
+        if (token == null || !COMPACT_TOKEN.matcher(token).matches() || (emulatorHost == null && token.endsWith("."))) {
+            throw new InvalidIdentity(false);
+        }
         try {
             FirebaseToken identity = auth().verifyIdToken(token);
             var account = auth().getUser(identity.getUid());
@@ -67,9 +74,21 @@ public class FirebaseIdentity implements IdentityVerifier {
             if (tokenRole != accountRole) throw new InvalidIdentity(false);
             return new Actor(identity.getUid(), accountRole, java.util.Objects.toString(account.getEmail(), ""),
                     java.util.Objects.toString(account.getDisplayName(), ""));
-        } catch (FirebaseAuthException | IllegalArgumentException exception) {
+        } catch (FirebaseAuthException exception) {
+            var authCode = exception.getAuthErrorCode();
+            if (authCode == AuthErrorCode.CERTIFICATE_FETCH_FAILED
+                    || (authCode == null && isTransient(exception.getErrorCode()))) {
+                throw new IdentityUnavailable();
+            }
+            throw new InvalidIdentity(false);
+        } catch (IllegalArgumentException exception) {
             throw new InvalidIdentity(false);
         }
+    }
+
+    private static boolean isTransient(ErrorCode code) {
+        return code == ErrorCode.UNAVAILABLE || code == ErrorCode.DEADLINE_EXCEEDED
+                || code == ErrorCode.RESOURCE_EXHAUSTED || code == ErrorCode.INTERNAL;
     }
 
     public void setRole(String uid, Role role) throws FirebaseAuthException {

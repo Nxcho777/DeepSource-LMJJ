@@ -1,5 +1,7 @@
 package cl.duoc.deepsource.ui.screen
 
+import cl.duoc.deepsource.ui.component.ActionGlyph
+
 import cl.duoc.deepsource.ui.theme.DeepSourceTransparent
 import cl.duoc.deepsource.ui.theme.DeepSourceStatisticsGlassTop
 import cl.duoc.deepsource.ui.theme.DeepSourceStatisticsGlassBottom
@@ -19,7 +21,7 @@ import cl.duoc.deepsource.ui.theme.DeepSourceBlueAccent17
 import cl.duoc.deepsource.ui.theme.DeepSourceBlueSurface01
 import cl.duoc.deepsource.ui.theme.DeepSourceRedAccent02
 import cl.duoc.deepsource.ui.theme.DeepSourceRedAccent06
-import cl.duoc.deepsource.ui.theme.DeepSourceRedAccent07
+import cl.duoc.deepsource.ui.theme.DeepSourceColor_FFFFC36A
 import cl.duoc.deepsource.ui.theme.DeepSourceTeal
 
 import androidx.compose.foundation.Canvas
@@ -30,12 +32,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -43,17 +47,20 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import cl.duoc.deepsource.ui.component.BalancedActions
+import cl.duoc.deepsource.ui.component.DialogGlassOpacity
+import cl.duoc.deepsource.ui.component.OutlineAction
+import cl.duoc.deepsource.ui.component.OutlineActionButton
+import cl.duoc.deepsource.ui.component.ResizingDialog
+import cl.duoc.deepsource.ui.theme.DeepSourceDarkSurface06
 import cl.duoc.deepsource.ui.component.CatalogFeedback
 import cl.duoc.deepsource.ui.component.SkeletonKind
 import cl.duoc.deepsource.ui.component.SkeletonRows
@@ -115,12 +122,12 @@ internal fun ProjectStatisticsDialog(
     val percent = statistics.percent
     val names = remember(users, participantNames) { participantNames + users.associate { it.id to it.name } }
 
-    val maxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.70f
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    ResizingDialog(onDismissRequest = onDismiss, wide = true) {
         Column(
             Modifier.fillMaxWidth(.90f).widthIn(max = 540.dp)
-                .heightIn(max = maxHeight)
+                .fillMaxHeight(0.70f)
                 .clip(RoundedCornerShape(28.dp))
+                .background(DeepSourceDarkSurface06.copy(alpha = DialogGlassOpacity))
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(DeepSourceStatisticsGlassTop, DeepSourceStatisticsGlassBottom)
@@ -137,74 +144,186 @@ internal fun ProjectStatisticsDialog(
                     Text(project.name, color = DeepSourceWhite, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                     Text(project.description.ifBlank { project.client }, color = Soft, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                Text("✕", color = DeepSourceWhite, fontSize = 23.sp, modifier = Modifier.clickable(onClick = onDismiss).padding(8.dp))
+                Text("✕", color = DeepSourceWhite, fontSize = 23.sp,
+                    modifier = Modifier.clickable(role = Role.Button, onClick = onDismiss).minimumInteractiveComponentSize().padding(8.dp))
             }
             if (project.archived) Text("Archivado · Eliminado del catálogo", color = Soft, fontSize = 12.sp)
-            if (onEdit != null || onDelete != null) {
-                Row {
-                    onEdit?.let { TextButton(onClick = it) { Text("Editar proyecto", color = Teal) } }
-                    onDelete?.let { TextButton(onClick = it) { Text("Eliminar proyecto", color = DeepSourceRedAccent07) } }
-                }
-            }
             // Solo el contenido se desplaza; el encabezado y la X permanecen fijos.
             Column(
                 Modifier.fillMaxWidth().weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                if (onEdit != null || onDelete != null) {
+                    BalancedActions {
+                        onEdit?.let { OutlineActionButton("Editar proyecto", onClick = it, action = OutlineAction.Edit, glyph = ActionGlyph.Edit) }
+                        onDelete?.let { OutlineActionButton("Eliminar proyecto", onClick = it, action = OutlineAction.Delete, glyph = ActionGlyph.Delete) }
+                    }
+                }
                 val participantsLabel = "${byUser.size} participantes con registros"
-                Text(if (project.archived) participantsLabel else "${project.status.label}  ·  $participantsLabel",
-                    color = Teal, fontSize = 12.sp)
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-                        .background(DeepSourceBlueAccent02.copy(alpha = 0.72f)).padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                Text(
+                    if (project.archived) participantsLabel
+                    else "${project.status.label}  ·  $participantsLabel",
+                    color = Teal,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp
+                )
+
+                BoxWithConstraints(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(DeepSourceBlueAccent02.copy(alpha = 0.72f))
+                        .padding(10.dp)
                 ) {
-                    Box(Modifier.size(108.dp), contentAlignment = Alignment.Center) {
-                        Canvas(Modifier.fillMaxSize()) {
-                            val stroke = 17.dp.toPx()
-                            drawArc(Pending, -90f, 360f, false, style = Stroke(stroke, cap = StrokeCap.Butt))
-                            var start = -90f
-                            var remaining = 360f
-                            byUser.forEachIndexed { index, (_, minutes) ->
-                                val degrees = if (projectTotal > 0) minutes.toFloat() / projectTotal * 360f else 0f
-                                val arc = degrees.coerceAtMost(remaining).coerceAtLeast(0f)
-                                if (arc > 0f) drawArc(Palette[index % Palette.size], start, arc, false,
-                                    style = Stroke(stroke, cap = StrokeCap.Butt))
-                                start += arc
-                                remaining -= arc
+                    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+                    val chartSize = (88.dp * fontScale).coerceAtMost(maxWidth)
+                    val horizontal = maxWidth >= chartSize + 17.dp + 140.dp * fontScale
+
+                    val chart: @Composable () -> Unit = {
+                        Box(
+                            Modifier.size(chartSize),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Canvas(Modifier.fillMaxSize().padding(6.dp)) {
+                                val stroke = 12.dp.toPx()
+
+                                drawArc(
+                                    Pending, -90f, 360f, false,
+                                    style = Stroke(stroke, cap = StrokeCap.Butt)
+                                )
+
+                                var start = -90f
+                                var remaining = 360f
+
+                                byUser.forEachIndexed { index, (_, minutes) ->
+                                    val degrees = if (projectTotal > 0)
+                                        minutes.toFloat() / projectTotal * 360f
+                                    else 0f
+
+                                    val arc = degrees
+                                        .coerceAtMost(remaining)
+                                        .coerceAtLeast(0f)
+
+                                    if (arc > 0f) {
+                                        drawArc(
+                                            Palette[index % Palette.size],
+                                            start, arc, false,
+                                            style = Stroke(stroke, cap = StrokeCap.Butt)
+                                        )
+                                    }
+
+                                    start += arc
+                                    remaining -= arc
+                                }
                             }
-                        }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("$percent%", color = DeepSourceWhite, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-                            Text("Avance", color = Soft, fontSize = 11.sp)
+
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    "$percent%",
+                                    color = DeepSourceWhite,
+                                    fontSize = 22.sp,
+                                    lineHeight = 26.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center
+                                )
+
+                                Text(
+                                    "Avance",
+                                    color = Soft,
+                                    fontSize = 11.sp,
+                                    lineHeight = 14.sp,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
                         }
                     }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Aporte por participante", color = DeepSourceWhite, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        byUser.take(5).forEachIndexed { index, (id, minutes) ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(9.dp).background(Palette[index % Palette.size], CircleShape))
-                                Spacer(Modifier.width(6.dp))
-                                Text(names[id] ?: "Usuario desconocido", color = Soft, fontSize = 11.sp, maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                Text(if (projectTotal > 0) "${minutes * 100 / projectTotal}%" else "—",
-                                    color = DeepSourceWhite, fontSize = 11.sp)
+
+                    val legend: @Composable () -> Unit = {
+                        Column(
+                            Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                "Aporte por participante",
+                                color = DeepSourceWhite,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+
+                            byUser.take(5).forEachIndexed { index, (id, minutes) ->
+                                ContributionLegendRow(
+                                    name = names[id] ?: "Usuario desconocido",
+                                    value = if (projectTotal > 0)
+                                        "${minutes * 100 / projectTotal}%"
+                                    else "—",
+                                    dotColor = Palette[index % Palette.size]
+                                )
+                            }
+
+                            ContributionLegendRow(
+                                name = "Pendiente",
+                                value = "${100 - percent}%",
+                                dotColor = Pending
+                            )
+                        }
+                    }
+
+                    if (horizontal) {
+                        Row(
+                            Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            chart()
+
+                            Box(
+                                Modifier.width(1.dp)
+                                    .fillMaxHeight()
+                                    .background(Soft.copy(alpha = 0.20f))
+                            )
+
+                            Column(Modifier.weight(1f)) {
+                                legend()
                             }
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(9.dp).background(Pending, CircleShape))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Pendiente", color = Soft, fontSize = 11.sp, modifier = Modifier.weight(1f))
-                            Text("${100 - percent}%", color = DeepSourceWhite, fontSize = 11.sp)
+                    } else {
+                        Column(
+                            Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            chart()
+
+                            Box(
+                                Modifier.fillMaxWidth()
+                                    .height(1.dp)
+                                    .background(Soft.copy(alpha = 0.20f))
+                            )
+
+                            legend()
                         }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Stat("${minutesLabel(totalLogged)}", "Registradas", Modifier.weight(1f))
-                    Stat("${minutesLabel(projectTotal)}", "Asignadas", Modifier.weight(1f))
+
+                Row(
+                    Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Stat(
+                        "${minutesLabel(totalLogged)}",
+                        "Registradas",
+                        Modifier.weight(1f).fillMaxHeight()
+                    )
+                    Stat(
+                        "${minutesLabel(projectTotal)}",
+                        "Asignadas",
+                        Modifier.weight(1f).fillMaxHeight()
+                    )
                 }
+
                 ProjectDetailTabs(tab) { tab = it }
                 if (tab <= 1) CatalogFeedback(displayedPhase, catalogRequest, error = catalogError, retry = onRetry)
                 when (tab) {
@@ -251,7 +370,7 @@ internal fun ProjectStatisticsDialog(
                         Detail("Estado", if (project.archived) "Archivado" else project.status.label)
                         Detail("Tiempo pendiente", minutesLabel(statistics.pendingMinutes))
                         if (statistics.hasOvertime)
-                            Text("Se registraron horas por encima del total asignado.", color = DeepSourceRedAccent07, fontSize = 12.sp)
+                            Text("Se registraron horas por encima del total asignado.", color = DeepSourceColor_FFFFC36A, fontSize = 12.sp)
                     }
                     3 -> tasksContent()
                     else -> Unit
@@ -260,19 +379,18 @@ internal fun ProjectStatisticsDialog(
         }
     }
     selectedEntry?.let { entry ->
-        Dialog(
-            onDismissRequest = { selectedEntry = null },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
+        ResizingDialog(onDismissRequest = { selectedEntry = null }, wide = true) {
             Column(
                 Modifier.fillMaxWidth(.88f).widthIn(max = 480.dp)
                     .clip(RoundedCornerShape(24.dp))
+                    .background(DeepSourceDarkSurface06.copy(alpha = DialogGlassOpacity))
                     .background(
                         Brush.verticalGradient(
                             listOf(DeepSourceStatisticsGlassTop, DeepSourceStatisticsGlassBottom)
                         )
                     )
                     .border(1.dp, Teal.copy(alpha = 0.65f), RoundedCornerShape(24.dp))
+                    .verticalScroll(rememberScrollState())
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
@@ -283,7 +401,7 @@ internal fun ProjectStatisticsDialog(
                         Text(project.name, color = Soft, fontSize = 12.sp)
                     }
                     Text("✕", color = DeepSourceWhite, fontSize = 22.sp,
-                        modifier = Modifier.clickable { selectedEntry = null }.padding(6.dp))
+                        modifier = Modifier.clickable(role = Role.Button) { selectedEntry = null }.minimumInteractiveComponentSize().padding(6.dp))
                 }
                 Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
@@ -304,7 +422,7 @@ internal fun ProjectStatisticsDialog(
                 }
                 Text("Volver al historial", color = Teal, fontSize = 13.sp,
                     modifier = Modifier.align(Alignment.CenterHorizontally)
-                        .clickable { selectedEntry = null }.padding(8.dp))
+                        .clickable { selectedEntry = null }.minimumInteractiveComponentSize().padding(8.dp))
             }
         }
     }
@@ -312,37 +430,139 @@ internal fun ProjectStatisticsDialog(
 
 @Composable
 private fun ProjectDetailTabs(selected: Int, onSelect: (Int) -> Unit) {
-    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-    BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-        .background(DeepSourceBlueAccent08.copy(alpha = 0.72f)).selectableGroup()) {
-        val perRow = if (maxWidth < 300.dp * fontScale) 2 else 4
-        Column {
-            listOf("Historial", "Participantes", "Detalles", "Tareas").chunked(perRow).forEachIndexed { row, labels ->
-                Row(Modifier.fillMaxWidth()) {
-                    labels.forEachIndexed { column, label ->
-                        val index = row * perRow + column
-                        Box(
-                            Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-                                .background(if (selected == index) Teal else DeepSourceTransparent)
-                                .selectable(selected == index, role = Role.Tab) { onSelect(index) }
-                                .heightIn(min = 44.dp).padding(horizontal = 3.dp, vertical = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                                textAlign = TextAlign.Center, color = if (selected == index) Ink else Soft)
+    val labels = listOf("Historial", "Participantes", "Detalles", "Tareas")
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+
+    val tabStyle = LocalTextStyle.current.copy(
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold
+    )
+
+    BoxWithConstraints(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(DeepSourceBlueAccent08.copy(alpha = 0.72f))
+            .selectableGroup()
+            .padding(3.dp)
+    ) {
+        val minimumWidths = labels.map { label ->
+            val textWidth = with(density) {
+                textMeasurer.measure(
+                    text = label,
+                    style = tabStyle,
+                    maxLines = 1,
+                    softWrap = false
+                ).size.width.toDp()
+            }
+
+            maxOf(48.dp, textWidth + 13.dp)
+        }
+
+        val requiredWidth = minimumWidths.fold(0.dp) { total, width ->
+            total + width
+        }
+
+        val extraWidth =
+            (maxWidth - requiredWidth).coerceAtLeast(0.dp) / labels.size
+
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            labels.forEachIndexed { index, label ->
+                Box(
+                    Modifier
+                        .width(minimumWidths[index] + extraWidth)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(
+                            if (selected == index) Teal
+                            else DeepSourceTransparent
+                        )
+                        .selectable(selected == index, role = Role.Tab) {
+                            onSelect(index)
                         }
-                    }
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 6.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        style = tabStyle,
+                        textAlign = TextAlign.Center,
+                        color = if (selected == index) Ink else Soft,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
         }
     }
 }
+@Composable
+private fun ContributionLegendRow(
+    name: String,
+    value: String,
+    dotColor: Color
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(
+            Modifier.size(8.dp)
+                .background(dotColor, CircleShape)
+        )
+
+        Text(
+            name,
+            color = Soft,
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+
+        Text(
+            value,
+            color = DeepSourceWhite,
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
 
 @Composable
-private fun Stat(value: String, label: String, modifier: Modifier = Modifier) {
-    Column(modifier.clip(RoundedCornerShape(12.dp)).background(DeepSourceBlueAccent06.copy(alpha = 0.72f)).padding(10.dp)) {
-        Text(value, color = DeepSourceWhite, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-        Text(label, color = Soft, fontSize = 11.sp)
+private fun Stat(
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier.clip(RoundedCornerShape(12.dp))
+            .background(DeepSourceBlueAccent06.copy(alpha = 0.72f))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(
+            value,
+            color = DeepSourceWhite,
+            fontWeight = FontWeight.Bold,
+            fontSize = 14.sp,
+            lineHeight = 18.sp
+        )
+
+        Text(
+            label,
+            color = Soft,
+            fontSize = 11.sp,
+            lineHeight = 14.sp
+        )
     }
 }
 

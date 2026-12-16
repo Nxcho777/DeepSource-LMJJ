@@ -52,11 +52,12 @@ class CatalogScreensLiveTest {
             }
             compose.waitUntil(10_000) { !vm.uiState.value.isLoading }
             val name = "EV4 Pantalla " + System.nanoTime().toString()
-            compose.onNodeWithText("Crear", substring = false).performClick()
+            compose.onNodeWithTag("create-project").performClick()
             field("Nombre del proyecto").performTextInput(name)
             field("Cliente o empresa").performTextInput("DeepSource")
             field("Descripción").performTextInput("Operación desde Android")
-            compose.onAllNodesWithText("Crear proyecto").onLast().performScrollTo().performClick()
+            compose.onNode(hasText("Crear proyecto") and hasClickAction() and hasAnyAncestor(isDialog()))
+                .performScrollTo().performClick()
             compose.waitUntil(15_000) { vm.uiState.value.projects.any { it.name == name } }
             val projectId = vm.uiState.value.projects.first { it.name == name }.id
             compose.waitUntilDoesNotExist(hasText("Agrega un proyecto a tu espacio de trabajo."), 10_000)
@@ -71,7 +72,7 @@ class CatalogScreensLiveTest {
             projectCard(edited).performClick()
             taskPicker("Seleccionar tarea").performClick()
             compose.waitUntilExactlyOneExists(hasText("Tareas de $edited"), 10_000)
-            compose.onNodeWithText("+ Crear nueva tarea").performClick()
+            compose.onNodeWithText("Crear tarea").performClick()
             field("Nombre de la tarea").performTextInput("ZZ Tarea Android")
             compose.onNodeWithText("Crear tarea").performScrollTo().performClick()
             compose.waitUntil(15_000) {

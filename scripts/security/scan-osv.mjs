@@ -6,8 +6,15 @@ const scopes = {};
 const packages = new Map();
 for (const input of inputs) {
     const inventory = JSON.parse(await readFile(input, "utf8"));
+    if (!inventory || Array.isArray(inventory) || Object.keys(inventory).length === 0) {
+        throw new Error(`Empty or invalid dependency inventory: ${input}`);
+    }
     for (const [configuration, report] of Object.entries(inventory)) {
         const scope = `${input} ${configuration}`;
+        if (!Array.isArray(report?.packages) || !Array.isArray(report?.unresolved) ||
+            (report.packages.length === 0 && report.unresolved.length === 0)) {
+            throw new Error(`Empty or invalid dependency scope: ${scope}`);
+        }
         scopes[scope] = { packages: report.packages.length, unresolved: report.unresolved };
         for (const item of report.packages) {
             const id = `${item.name}@${item.version}`;
@@ -43,5 +50,11 @@ for (let offset = 0; offset < items.length; offset += 75) {
 const complete = !Object.values(scopes).some(scope => scope.unresolved.length > 0);
 await writeFile(output, JSON.stringify({ scannedAt: new Date().toISOString(), complete, packages: items.length, scopes, findings }, null, 2));
 console.log(`OSV: ${items.length} dependencias, ${findings.length} resultados, inventario completo: ${complete}`);
+for (const [scope, report] of Object.entries(scopes)) {
+    if (report.unresolved.length) console.error(`OSV: ${scope}, ${report.unresolved.length} dependencias sin resolver`);
+}
+for (const finding of findings) {
+    console.error(`OSV: ${finding.name}@${finding.version} — ${finding.advisories.join(", ")}`);
+}
 if (!complete) process.exitCode = 2;
 else if (findings.length) process.exitCode = 1;

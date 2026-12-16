@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -22,7 +23,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -71,10 +75,16 @@ class VisualRegressionTest {
         compose.onNodeWithText("Sign In").assertIsDisplayed()
         compose.onNodeWithText("Conexión segura", substring = true).assertDoesNotExist()
         screenshot("login")
+        val recoveryLink = compose.onNodeWithText("Forgot password?", useUnmergedTree = true)
+        recoveryLink.performScrollTo().assertIsDisplayed()
+        screenshot("opciones-acceso")
+        recoveryLink.assertTextFits()
+        compose.onNode(hasText("Password") and !hasSetTextAction(), useUnmergedTree = true)
+            .assertTextFits(singleLine = true)
 
         compose.onNodeWithText("Crear cuenta").performScrollTo().performClick()
         val name = compose.onNode(hasSetTextAction() and hasText("Nombre"))
-        name.performClick().assertIsFocused()
+        name.performScrollTo().performClick().assertIsFocused()
         name.performTextInput("Admin Demo")
         name.assertIsFocused()
         compose.onNode(hasSetTextAction() and hasText("Nombre") and hasText("Admin Demo")).assertExists()
@@ -84,14 +94,16 @@ class VisualRegressionTest {
         compose.onNodeWithText("Ingresa tu contraseña.", substring = true).assertExists()
         compose.onNodeWithText("Las contraseñas deben coincidir.", substring = true).assertExists()
 
-        compose.onNodeWithText("Volver al inicio de sesión").performScrollTo().performClick()
-        compose.onNodeWithText("Forgot password?").performScrollTo().performClick()
-        compose.onNodeWithText("Recuperar contraseña").assertIsDisplayed()
+        compose.onNodeWithText("Volver al inicio de sesión").performScrollTo()
+            .assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("Forgot password?").performScrollTo()
+            .assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("Recuperar contraseña").performScrollTo().assertIsDisplayed()
         compose.onNode(hasSetTextAction() and hasText("Correo electrónico")).assertExists()
         screenshot("recuperacion")
 
         compose.runOnIdle { auth.session.value = Session.Unverified("admin@example.test") }
-        compose.onNodeWithText("Verifica tu correo").assertIsDisplayed()
+        compose.onNodeWithText("Verifica tu correo").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Ya verifiqué mi correo").assertExists()
         screenshot("verificacion")
     }
@@ -128,6 +140,10 @@ class VisualRegressionTest {
             compose.mainClock.advanceTimeBy(800)
             compose.onNodeWithText("AD").assertIsDisplayed()
             screenshot("perfil")
+            compose.onNodeWithText(firstUser.name, useUnmergedTree = true).assertTextFits()
+            for (label in listOf("Proyectos", "Registro")) {
+                compose.onNodeWithText(label, useUnmergedTree = true).assertTextFits(singleLine = true)
+            }
         } finally {
             database.close()
         }
@@ -175,6 +191,24 @@ class VisualRegressionTest {
                 })
                 saveBitmap(name, bitmap)
             }
+        }
+    }
+
+    private fun SemanticsNodeInteraction.assertTextFits(singleLine: Boolean = false) {
+        val layouts = mutableListOf<TextLayoutResult>()
+        performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertTrue(layouts.isNotEmpty())
+        for (layout in layouts) {
+            val paragraph = layout.multiParagraph
+            assertTrue(
+                "${layout.layoutInput.text}: ${layout.size}, ${paragraph.width} × ${paragraph.height}, ${layout.lineCount} líneas",
+                paragraph.height <= layout.size.height + 1f &&
+                    !paragraph.didExceedMaxLines &&
+                    (!singleLine || layout.lineCount == 1) &&
+                    (0 until layout.lineCount).none { line ->
+                        layout.isLineEllipsized(line) || layout.getLineRight(line) - layout.getLineLeft(line) > layout.size.width + 1f
+                    }
+            )
         }
     }
 

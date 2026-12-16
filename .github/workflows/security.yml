@@ -1,0 +1,97 @@
+name: Auditoría de seguridad
+
+on:
+  pull_request:
+    branches: [eft]
+  push:
+    branches: [eft]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: security-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  security:
+    name: Secretos, dependencias y pruebas
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      FIREBASE_CLI_DISABLE_UPDATE_CHECK: 'true'
+      NO_UPDATE_NOTIFIER: '1'
+
+    steps:
+      - name: Obtener árbol e historial
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Buscar secretos con Gitleaks
+        run: |
+          tool="$(mktemp -d)"
+          curl --fail --silent --show-error --location --retry 2 --max-time 60 \
+            'https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz' \
+            --output "$tool/gitleaks.tar.gz"
+          printf '%s  %s\n' '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb' \
+            "$tool/gitleaks.tar.gz" | sha256sum --check --status
+          tar -xzf "$tool/gitleaks.tar.gz" -C "$tool" gitleaks
+          printf '[extend]\nuseDefault = true\n' > "$tool/config.toml"
+          touch "$tool/.gitleaksignore"
+          flags=(--config "$tool/config.toml" --gitleaks-ignore-path "$tool/.gitleaksignore"
+                 --ignore-gitleaks-allow --redact=100 --no-banner)
+          "$tool/gitleaks" git . --log-opts=HEAD "${flags[@]}"
+          "$tool/gitleaks" dir . "${flags[@]}"
+
+      - name: Preparar Node.js
+        uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
+        with:
+          node-version: '24.17.0'
+          package-manager-cache: false
+
+      - name: Inventariar dependencias y probar Android JVM
+        run: |
+          export JAVA_HOME="${JAVA_HOME_17_X64:?Se requiere JDK 17}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          python3 -B -m unittest discover -s scripts/security -p test_verify_junit.py
+          inventory="$PWD/scripts/security/dependency-inventory.init.gradle"
+          junit_start="$(mktemp)"
+          bash gradlew -I "$inventory" :app:securityDependencyInventory :app:testDebugUnitTest --rerun
+          python3 -B scripts/security/verify_junit.py android app/build/test-results/testDebugUnitTest "$junit_start"
+          for service in projects tasks; do
+            bash gradlew -I "$inventory" -p "backend/$service" securityDependencyInventory
+          done
+
+      - name: Contrastar versiones resueltas con OSV
+        run: |
+          mkdir -p build
+          node scripts/security/scan-osv.mjs build/osv.json \
+            app/build/security-dependencies.json \
+            backend/projects/build/security-dependencies.json \
+            backend/tasks/build/security-dependencies.json
+
+      - name: Probar Projects y Tasks con Firebase Emulator Suite
+        run: |
+          export JAVA_HOME="${JAVA_HOME_21_X64:?Se requiere JDK 21}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          # Firebase imprime enlaces de prueba de Auth. Mantener el log en el runner.
+          log="$RUNNER_TEMP/firebase-security.log"
+          if ! npm exec --yes --ignore-scripts --package=firebase-tools@15.39.0 -- \
+            firebase emulators:exec --only auth,firestore --project demo-deepsource \
+            'bash scripts/security/test-backend.sh' > "$log" 2>&1; then
+            grep -E '(^JUnit |^> Task .*FAILED|FAILED$|BUILD FAILED|^Error:|^Error |^FAILURE:|^i  Running script:)' "$log" || true
+            exit 1
+          fi
+          grep -E 'BUILD SUCCESSFUL|^OK:' "$log"
+
+      - name: Validar manifiestos y Remote Config simulado
+        run: |
+          pwsh -NoProfile -File scripts/Test-CloudRunPreparation.ps1
+          pwsh -NoProfile -File scripts/Test-RemoteConfig.ps1
