@@ -56,6 +56,9 @@ jobs:
           node-version: '24.17.0'
           package-manager-cache: false
 
+      - name: Descargar y verificar los SDK de Robolectric
+        run: bash scripts/security/fetch-robolectric-sdks.sh "$RUNNER_TEMP/robolectric-sdks"
+
       - name: Inventariar dependencias y probar Android JVM
         run: |
           export JAVA_HOME="${JAVA_HOME_17_X64:?Se requiere JDK 17}"
@@ -63,7 +66,8 @@ jobs:
           python3 -B -m unittest discover -s scripts/security -p test_verify_junit.py
           inventory="$PWD/scripts/security/dependency-inventory.init.gradle"
           junit_start="$(mktemp)"
-          bash gradlew -I "$inventory" :app:securityDependencyInventory :app:testDebugUnitTest --rerun
+          bash gradlew -I "$inventory" "-PDS_ROBOLECTRIC_SDK_DIR=$RUNNER_TEMP/robolectric-sdks" \
+            :app:securityDependencyInventory :app:testDebugUnitTest --rerun
           python3 -B scripts/security/verify_junit.py android app/build/test-results/testDebugUnitTest "$junit_start"
           for service in projects tasks; do
             bash gradlew -I "$inventory" -p "backend/$service" securityDependencyInventory

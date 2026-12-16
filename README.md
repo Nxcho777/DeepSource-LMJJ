@@ -89,7 +89,7 @@ En `fff5249`, ambos servicios separan las cuotas por dirección de transporte y 
 
 El XML de JaCoCo se genera en `app/build/reports/coverage/test/debug/report.xml`. El resumen incluye línea global y fuentes de lógica escrita. Los repositorios y pantallas tienen pruebas separadas.
 
-Robolectric descarga los SDK instrumentados durante `:app:testDebugUnitTest` desde `https://repo.maven.apache.org/maven2`. La JVM de pruebas configura esa URL porque Robolectric resuelve estos artefactos por su cuenta. [Configuración de Gradle](app/build.gradle.kts) · [Configuración de Robolectric](https://robolectric.org/configuring/#system-properties)
+GitHub Actions descarga y verifica los SDK instrumentados de API 28 y 35 antes de `:app:testDebugUnitTest`. Para reproducirlo desde Bash, ejecuta `bash scripts/security/fetch-robolectric-sdks.sh build/robolectric-sdks` y pasa `"-PDS_ROBOLECTRIC_SDK_DIR=$PWD/build/robolectric-sdks"` a Gradle. Con esa propiedad, la JVM lee ambos JAR del directorio local. La ejecución habitual sin esa propiedad usa el resolvedor Maven de Robolectric. [Descarga previa](scripts/security/fetch-robolectric-sdks.sh) · [Guía de Robolectric](https://robolectric.org/blog/2023/11/11/improving-android-all-downloading/)
 
 Consulta el [estado de validación](docs/PROJECT_CONTEXT.md#estado-de-validación) para distinguir la última regresión local de la evidencia histórica. La [aceptación del APK](RELEASE.md#distribución-y-comprobación) se realiza en un dispositivo físico.
 
